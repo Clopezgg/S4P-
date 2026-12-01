@@ -55,6 +55,7 @@ def test_reversal_reopens_quota_preserves_history_and_leaves_ledger_untouched(cl
     create_user_with_role(db_session, email="different-reversal-owner@nexora.group", role_name="Administrator")
     login_as(client, email="different-reversal-owner@nexora.group")
     assert client.post(reverse, json=reason).status_code == 404
+    assert client.get(endpoint).status_code == 404
 
     login_admin(client)
     reversed_payment = client.post(reverse, json=reason)
