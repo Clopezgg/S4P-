@@ -65,6 +65,18 @@ export interface ManualSettlementInput {
   reference: string
 }
 
+export interface ExternalSettlement extends ManualSettlementInput {
+  id: string
+  planId: string
+  accountingStatus: 'UNPOSTED_MANUAL'
+  reversedAt: string | null
+  reversalReason: string | null
+}
+
+function settlementsPath(planId: string): string {
+  return `/obligation-plans/${encodeURIComponent(planId)}/settlements`
+}
+
 export const commitmentsService = {
   overview: (companyId: string, horizonDays = 90, signal?: AbortSignal) =>
     apiFetch<CommitmentsOverview>(
@@ -77,8 +89,14 @@ export const commitmentsService = {
     apiFetch<ObligationPlan>('/obligation-plans', { method: 'POST', body: JSON.stringify(payload) }),
   setPlanStatus: (id: string, status: ObligationPlan['status']) =>
     apiFetch<ObligationPlan>(`/obligation-plans/${encodeURIComponent(id)}/status?status=${status}`, { method: 'PATCH' }),
+  externalSettlements: (id: string, signal?: AbortSignal) =>
+    apiFetch<ExternalSettlement[]>(settlementsPath(id), { signal }),
+  reverseExternalSettlement: (id: string, paymentId: string, reason: string) =>
+    apiFetch<ExternalSettlement>(`${settlementsPath(id)}/${encodeURIComponent(paymentId)}/reverse`, {
+      method: 'POST', body: JSON.stringify({ reason }),
+    }),
   recordExternalSettlement: (id: string, payload: ManualSettlementInput) =>
-    apiFetch<unknown>(`/obligation-plans/${encodeURIComponent(id)}/settlements`, {
+    apiFetch<ExternalSettlement>(settlementsPath(id), {
       method: 'POST', body: JSON.stringify(payload),
     }),
 }

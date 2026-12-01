@@ -30,6 +30,7 @@ export function ManualSettlementForm({
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['commitments', 'overview', companyId] })
       void qc.invalidateQueries({ queryKey: ['obligation-plans', companyId] })
+      void qc.invalidateQueries({ queryKey: ['obligation-settlements', companyId, line.planId] })
       setMessage('Constancia de seguimiento registrada. No se generó movimiento bancario.')
     },
   })

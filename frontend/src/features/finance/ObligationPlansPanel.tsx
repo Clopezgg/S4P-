@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { commitmentsService, type ObligationPlan } from '../../services/commitmentsService'
 import { friendlyApiMessage } from '../../services/httpClient'
 import { formatMoney } from '../../utils/currency'
+import { ObligationSettlementHistory } from './ObligationSettlementHistory'
 
 const now = new Date()
 const initialMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
@@ -148,6 +149,7 @@ export function ObligationPlansPanel({ companyId }: { companyId: string }) {
                 <strong>{plan.title}</strong>
                 <p>{categoryLabels[plan.category] ?? plan.category} · {formatMoney(plan.amount, plan.currencyCode)} · {plan.recurrence === 'MONTHLY' ? `Día ${plan.dueDay} de cada mes` : plan.firstDueDate}</p>
                 <small>{scopeLabels[plan.scope] ?? plan.scope} · {plan.status}</small>
+                <ObligationSettlementHistory companyId={companyId} plan={plan} />
               </div>
               <div className="s4p-commitments__chips">
                 {plan.status === 'ACTIVE' && <button type="button" disabled={changeStatus.isPending}

@@ -7,7 +7,11 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.obligation import ObligationPlan, ObligationSettlement
+from app.models.obligation import (
+    ObligationPlan,
+    ObligationSettlement,
+    ObligationSettlementReversal,
+)
 
 
 def due_in_month(year: int, month: int, day: int) -> date:
@@ -39,7 +43,10 @@ def occurrence_dates(plan: ObligationPlan, until: date) -> list[date]:
 
 def sum_paid(db: Session, plan_id: UUID) -> dict[date, Decimal]:
     rows = db.execute(select(ObligationSettlement).where(
-        ObligationSettlement.plan_id == plan_id
+        ObligationSettlement.plan_id == plan_id,
+        ~select(ObligationSettlementReversal.settlement_id).where(
+            ObligationSettlementReversal.settlement_id == ObligationSettlement.id
+        ).exists(),
     )).scalars().all()
     result: dict[date, Decimal] = {}
     for row in rows:

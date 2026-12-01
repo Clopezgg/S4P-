@@ -5,16 +5,18 @@ The owner must have access to the referenced company but records remain private
 to their creator, including when scope=BUSINESS or THIRD_PARTY.
 """
 import uuid
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import (
     CheckConstraint,
     Date,
+    DateTime,
     ForeignKey,
     Numeric,
     String,
     UniqueConstraint,
+    func,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -66,3 +68,20 @@ class ObligationSettlement(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     reference: Mapped[str] = mapped_column(String(160), nullable=False)
     created_by_user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+
+
+
+class ObligationSettlementReversal(Base):
+    """A correction linked to the immutable external payment record."""
+
+    __tablename__ = "obligation_settlement_reversals"
+    __table_args__ = (
+        CheckConstraint("length(btrim(reason)) >= 3", name="ck_obligation_reversal_reason"),
+    )
+
+    settlement_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("obligation_settlements.id", ondelete="RESTRICT"), primary_key=True)
+    reversed_by_user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    reason: Mapped[str] = mapped_column(String(200), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)

@@ -1,6 +1,6 @@
 """Owner-private recurring obligations. External settlements are NOT ledger postings."""
 import uuid
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -13,7 +13,11 @@ from app.api.deps import get_current_user, get_db
 from app.api.deps_correlation import get_correlation_id
 from app.core.business_time import business_today
 from app.models.currency import Currency
-from app.models.obligation import ObligationPlan, ObligationSettlement
+from app.models.obligation import (
+    ObligationPlan,
+    ObligationSettlement,
+    ObligationSettlementReversal,
+)
 from app.schemas.base import CamelModel
 from app.services import audit_service
 from app.services import obligation_schedule_service as schedule
@@ -84,6 +88,15 @@ class SettlementCreate(CamelModel):
     reference: str = Field(min_length=3, max_length=160)
 
 
+class SettlementReversalCreate(CamelModel):
+    reason: str = Field(min_length=3, max_length=200)
+
+    @field_validator("reason", mode="before")
+    @classmethod
+    def strip_reason(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+
 class SettlementResponse(CamelModel):
     id: uuid.UUID
     plan_id: uuid.UUID
@@ -92,6 +105,18 @@ class SettlementResponse(CamelModel):
     amount: Decimal
     reference: str
     accounting_status: str = "UNPOSTED_MANUAL"
+    reversed_at: datetime | None = None
+    reversal_reason: str | None = None
+
+
+def _settlement_response(
+    settlement: ObligationSettlement, reversal: ObligationSettlementReversal | None = None,
+) -> SettlementResponse:
+    response = SettlementResponse.model_validate(settlement, from_attributes=True)
+    if reversal is not None:
+        response.reversed_at = reversal.created_at
+        response.reversal_reason = reversal.reason
+    return response
 
 
 def _owner(db: Session, plan_id: uuid.UUID, user_id: uuid.UUID) -> ObligationPlan:
@@ -165,10 +190,14 @@ def list_settlements(
     assert_company_access(
         db, user_id=user.id, resource="core.company", action="read", company_id=plan.company_id
     )
-    rows = db.execute(select(ObligationSettlement).where(
-        ObligationSettlement.plan_id == plan.id,
-    ).order_by(ObligationSettlement.payment_date.desc())).scalars().all()
-    return [SettlementResponse.model_validate(row, from_attributes=True) for row in rows]
+    rows = db.execute(
+        select(ObligationSettlement, ObligationSettlementReversal)
+        .outerjoin(ObligationSettlementReversal,
+                   ObligationSettlementReversal.settlement_id == ObligationSettlement.id)
+        .where(ObligationSettlement.plan_id == plan.id)
+        .order_by(ObligationSettlement.payment_date.desc(), ObligationSettlement.id)
+    ).all()
+    return [_settlement_response(settlement, reversal) for settlement, reversal in rows]
 
 
 @router.post("/{plan_id}/settlements", response_model=SettlementResponse, status_code=201)
@@ -208,6 +237,9 @@ def record_external_settlement(
     prior = db.execute(select(func.coalesce(func.sum(ObligationSettlement.amount), 0)).where(
         ObligationSettlement.plan_id == plan.id,
         ObligationSettlement.occurrence_due_date == payload.occurrence_due_date,
+        ~select(ObligationSettlementReversal.settlement_id).where(
+            ObligationSettlementReversal.settlement_id == ObligationSettlement.id
+        ).exists(),
     )).scalar_one()
     if payload.amount > plan.amount - Decimal(prior):
         raise HTTPException(422, "El importe supera el saldo de la cuota")
@@ -233,6 +265,47 @@ def record_external_settlement(
     db.commit()
     db.refresh(row)
     return SettlementResponse.model_validate(row, from_attributes=True)
+
+
+@router.post("/{plan_id}/settlements/{settlement_id}/reverse", response_model=SettlementResponse)
+def reverse_external_settlement(
+    plan_id: uuid.UUID, settlement_id: uuid.UUID, payload: SettlementReversalCreate,
+    db: Session = Depends(get_db), current=Depends(get_current_user),
+    correlation_id: str = Depends(get_correlation_id),
+):
+    user, _ = current
+    # Serialize with settlement insertion and status changes for this plan.
+    plan = db.execute(select(ObligationPlan).where(
+        ObligationPlan.id == plan_id, ObligationPlan.owner_user_id == user.id,
+    ).with_for_update()).scalar_one_or_none()
+    if plan is None:
+        raise HTTPException(404, "Compromiso no encontrado")
+    assert_company_access(
+        db, user_id=user.id, resource="core.company", action="read", company_id=plan.company_id,
+    )
+    settlement = db.get(ObligationSettlement, settlement_id)
+    if settlement is None or settlement.plan_id != plan.id:
+        raise HTTPException(404, "Pago de seguimiento no encontrado")
+    existing = db.get(ObligationSettlementReversal, settlement.id)
+    if existing:
+        if existing.reason != payload.reason:
+            raise HTTPException(409, "Este pago ya fue revertido")
+        return _settlement_response(settlement, existing)
+
+    reversal = ObligationSettlementReversal(
+        settlement_id=settlement.id, reversed_by_user_id=user.id, reason=payload.reason,
+    )
+    db.add(reversal)
+    audit_service.record(
+        db, actor_user_id=user.id, action="obligation.settlement.reverse",
+        entity_type="obligation.settlement", entity_id=settlement.id,
+        company_id=plan.company_id, project_id=None, before=None,
+        after={"planId": str(plan.id), "offLedger": True},
+        correlation_id=correlation_id,
+    )
+    db.commit()
+    db.refresh(reversal)
+    return _settlement_response(settlement, reversal)
 
 
 @router.patch("/{plan_id}/status", response_model=PlanResponse)
