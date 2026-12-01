@@ -160,6 +160,34 @@ def fingerprint_all(env: dict[str, str]) -> tuple[list[str], dict[str, tuple[int
     return names, {name: fingerprint_table(env, name) for name in names}
 
 
+def check_recovery_target() -> None:
+    uri = os.environ.get("S4P_AIVEN_RECOVERY_DATABASE_URL")
+    host = os.environ.get("S4P_AIVEN_EXPECTED_HOST")
+    ca_file = os.environ.get("S4P_AIVEN_CA_FILE")
+    if not all((uri, host, ca_file)):
+        raise RuntimeError("MissingAivenRecoveryConfiguration")
+    target = parse_connection(uri)
+    if (target.host != host or not host.endswith(".aivencloud.com")
+            or target.database != "s4p_recovery" or target.sslmode != "verify-full"):
+        raise RuntimeError("UnapprovedAivenRecoveryTarget")
+
+    env = pg_environment(target, ca_file=ca_file)
+    env["PGOPTIONS"] = "-c default_transaction_read_only=on"
+    details = one(env, """
+        SELECT current_database(), current_setting('server_version_num')::int / 10000,
+               current_setting('transaction_read_only'), ssl::int
+        FROM pg_stat_ssl WHERE pid = pg_backend_pid()
+    """)
+    if details != "s4p_recovery|17|on|1":
+        raise RuntimeError("UnexpectedAivenRecoverySession")
+    if nonempty_objects(env):
+        raise RuntimeError("AivenRecoveryDatabaseNotEmpty")
+    print(json.dumps({
+        "phase": "aiven_recovery_preflight", "targetPG": 17, "targetEmpty": True,
+        "tlsVerified": True, "readOnly": True,
+    }), flush=True)
+
+
 def clone() -> None:
     source = parse_connection(os.environ.get("DATABASE_URL", ""))
     target = parse_connection(os.environ.get("S4P_AIVEN_TARGET_DATABASE_URL", ""))
@@ -230,8 +258,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(
         description="Private PG16 to empty Aiven PG17 clone; never changes production connection"
     )
-    parser.add_argument("--clone-to-empty-target", action="store_true")
+    operation = parser.add_mutually_exclusive_group(required=True)
+    operation.add_argument("--clone-to-empty-target", action="store_true")
+    operation.add_argument("--check-recovery-target", action="store_true")
     args = parser.parse_args()
-    if not args.clone_to_empty_target:
-        parser.error("No default operation. Pass --clone-to-empty-target after the documented gates")
-    clone()
+    if args.check_recovery_target:
+        check_recovery_target()
+    else:
+        clone()

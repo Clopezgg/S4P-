@@ -128,3 +128,39 @@ Production preflight still requires a fresh backup from a reachable source.
 - The owner elected to continue without a paid reactivation. The free
   Aiven candidate was powered on for evaluation. Production cutover,
   authenticated production smoke and fresh automatic backups remain open.
+
+### No-cost Aiven recovery preflight
+
+The scoped recovery service is `s4p-release-recovery-hle6` in Render
+`My Workspace`. Its offsite drill restores and migrates a disposable
+PostgreSQL 17 copy, restarts that cluster, then checks its Alembic revision,
+row fingerprints, referential integrity and ledger again. It reports
+`restartPersistenceVerified` only after a fresh database connection succeeds.
+
+The Aiven preflight is read-only and accepts only the dedicated empty
+`s4p_recovery` database on the explicitly configured Aiven host. Put
+`S4P_AIVEN_RECOVERY_DATABASE_URL` with `sslmode=verify-full`,
+`S4P_AIVEN_EXPECTED_HOST` and `S4P_AIVEN_CA_FILE` in the isolated recovery
+configuration. When the certificate is a Render secret file, use its
+mounted path such as `/etc/secrets/aiven-ca.pem`. From that environment run
+`python scripts/pg16_to_aiven_pg17.py --check-recovery-target`. The offsite
+drill also reports this check as `verified`, `configuration_required`
+or `failed`. A successful preflight establishes connectivity to the empty
+test database. Restoration into Aiven and the production release gate are
+separate operations.
+
+| Route | Decision |
+| --- | --- |
+| Render service API | Prefer single-key updates and one scoped secret file. The bulk endpoint replaces variables. This integration exposes variable merge on the recovery service but no secret-file or environment-group read/write. The destination credentials must come from an authorized source. |
+| Existing Render protected configuration | Reuse the backup bridge references already used by the recovery service. Report the presence and usability of Aiven-specific configuration through the read-only in-service probe. |
+| GitHub Actions or an isolated PostgreSQL process | Keep the real offsite restore inside Render and synthetic QA on isolated PostgreSQL. GitHub protected secrets can be consumed by a scoped workflow if provisioned. The secrets API exposes metadata to permitted callers, never secret values. |
+| Hosted alternatives | Keep the existing free Aiven 17 service as first choice. The existing Supabase project retains private backup storage and has a free 500 MB PostgreSQL option subject to inactivity pause. Neon has a free 1 GB option with scale-to-zero and would add a new database provider and backup integration work. Both alternatives still need restricted credentials, verified TLS and approval before official infrastructure changes. |
+
+Public references: [Render environment API](https://api-docs.render.com/reference/update-env-var),
+[Render secret files](https://render.com/docs/configure-environment-variables),
+[GitHub Actions secrets](https://docs.github.com/en/rest/actions/secrets),
+[Aiven free PostgreSQL](https://aiven.io/docs/products/postgresql/concepts/pg-free-tier),
+[Supabase pricing](https://supabase.com/pricing), [Neon pricing](https://neon.com/pricing).
+
+Render application startup uses `alembic current --check-heads`.
+Protected release approval and reconciliation remain mandatory for production.

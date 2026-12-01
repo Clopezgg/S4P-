@@ -362,6 +362,21 @@ def production_smoke(source):
             productionAssetsVerified=True, auditorWriteGrantRevoked=True, **result)
 
 
+def verify_isolated_restart(engine, cluster, options):
+    """Prove a fresh connection after restarting the disposable restored cluster."""
+    with engine.connect() as connection:
+        connection.execute(text("SET TRANSACTION READ ONLY"))
+        before = (revision(connection), fingerprint(connection))
+    engine.dispose()
+    run(["pg_ctl", "-D", str(cluster), "-m", "fast", "-o", options, "-w", "restart",
+         "-l", str(cluster.parent / "postgres.log")])
+    with engine.connect() as connection:
+        connection.execute(text("SET TRANSACTION READ ONLY"))
+        if (revision(connection), fingerprint(connection)) != before:
+            raise RuntimeError("RestoredDataChangedAfterRestart")
+        integrity(connection)
+
+
 def verify_backup(operation, *, source=None, source_revision=None):
     from app.services.backup_worker import _bridge, _json_call
     from restore_from_supabase import restore_to_test_database
@@ -413,7 +428,10 @@ def verify_backup(operation, *, source=None, source_revision=None):
             if operation == "offsite":
                 publish(stage="rehearsing_current_upgrade")
                 head = rehearse_current_upgrade(local)
-                publish(currentUpgradeVerified=True, currentUpgradeRevision=head)
+                publish(stage="restarting_restored_cluster",
+                        currentUpgradeVerified=True, currentUpgradeRevision=head)
+                verify_isolated_restart(local, cluster, options)
+                publish(restartPersistenceVerified=True)
             publish(stage="rehearsing_previous_application")
             verify_previous_application(local_url, local, folder)
             publish(stage="verified", rollbackRehearsed=True,
@@ -426,7 +444,23 @@ def verify_backup(operation, *, source=None, source_revision=None):
             if local is not None:
                 local.dispose()
             run(["pg_ctl", "-D", str(cluster), "-m", "fast", "-w", "stop"])
+    if operation == "offsite":
+        publish(aivenTargetPreflight=aiven_preflight())
     publish(status="success", stage="complete", temporaryClusterRemoved=True)
+
+
+def aiven_preflight():
+    from scripts.pg16_to_aiven_pg17 import check_recovery_target
+
+    try:
+        check_recovery_target()
+    except RuntimeError as error:
+        if str(error) == "MissingAivenRecoveryConfiguration":
+            return "configuration_required"
+        return "failed"
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return "failed"
+    return "verified"
 
 
 def recover():

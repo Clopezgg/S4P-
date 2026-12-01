@@ -78,3 +78,40 @@ def test_pg_dump_source_environment_read_only():
     env = module.pg_environment(module.parse_connection(SOURCE), source=True)
     assert env["PGOPTIONS"] == "-c default_transaction_read_only=on"
     assert env["PGDATABASE"] == "s4p_postgres_staging"
+
+
+def test_recovery_probe_requires_protected_configuration(monkeypatch):
+    monkeypatch.delenv("S4P_AIVEN_RECOVERY_DATABASE_URL", raising=False)
+    with pytest.raises(RuntimeError, match="MissingAivenRecoveryConfiguration"):
+        module.check_recovery_target()
+
+
+@pytest.mark.parametrize("database, sslmode, accepted", [
+    ("defaultdb", "verify-full", False),
+    ("s4p_recovery", "require", False),
+    ("s4p_recovery", "verify-full", True),
+])
+def test_recovery_probe_only_accepts_verified_dedicated_database(
+    monkeypatch, tmp_path, database, sslmode, accepted,
+):
+    ca = tmp_path / "project-ca.pem"
+    ca.touch()
+    monkeypatch.setenv("S4P_AIVEN_EXPECTED_HOST", "pg-service.aivencloud.com")
+    monkeypatch.setenv("S4P_AIVEN_CA_FILE", str(ca))
+    monkeypatch.setenv("S4P_AIVEN_RECOVERY_DATABASE_URL",
+                       f"postgresql://u:p@pg-service.aivencloud.com/{database}?sslmode={sslmode}")
+
+    def check_query(env, sql):
+        assert env["PGOPTIONS"] == "-c default_transaction_read_only=on"
+        assert env["PGSSLROOTCERT"] == str(ca)
+        assert env["PGSSLMODE"] == "verify-full"
+        assert "pg_stat_ssl" in sql
+        return "s4p_recovery|17|on|1"
+
+    monkeypatch.setattr(module, "one", check_query)
+    monkeypatch.setattr(module, "nonempty_objects", lambda env: 0)
+    if accepted:
+        module.check_recovery_target()
+    else:
+        with pytest.raises(RuntimeError, match="UnapprovedAivenRecoveryTarget"):
+            module.check_recovery_target()
