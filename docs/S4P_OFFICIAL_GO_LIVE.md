@@ -164,3 +164,25 @@ Public references: [Render environment API](https://api-docs.render.com/referenc
 
 Render application startup uses `alembic current --check-heads`.
 Protected release approval and reconciliation remain mandatory for production.
+
+### Transfer the certified offsite snapshot into isolated Aiven
+
+Keep the encrypted archive and its manifest in the private backup bucket.
+After the read-only TLS preflight succeeds, use the recovery service only
+with `S4P_RELEASE_OPERATION=offsite-copy` and pin
+`S4P_AIVEN_RECOVERY_SNAPSHOT=2026-11-27T09:44:52+00:00` to the certified
+snapshot timestamp. Any change to the selected snapshot timestamp fails
+before decryption or copy. Keep the usual `offsite` mode for read-only
+rehearsals.
+
+The worker restores and verifies a disposable PG17 copy first, rehearses
+Alembic and rollback, and checks persistence on restart. It then migrates the
+verified local copy to the repository head and compares the original rows again.
+The transfer accepts only the configured Aiven host and the empty
+`s4p_recovery` database with `verify-full`. The destination is checked again
+within the same transaction that imports its schema and rows. A per-table
+count and SHA-256 mismatch aborts that transaction. The transfer never uses
+`defaultdb`, never cleans the destination, and never changes the application
+connection. Check `aivenRecoveryCopyVerified` and `aivenRecoveryRevision` in
+the sanitized recovery status. Return the recovery service to `offsite`
+after the one-time copy.

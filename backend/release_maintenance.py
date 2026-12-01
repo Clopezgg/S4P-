@@ -386,8 +386,14 @@ def verify_backup(operation, *, source=None, source_revision=None):
         raise RuntimeError("BackupUnavailable")
     created = datetime.fromisoformat(latest["createdAt"].replace("Z", "+00:00"))
     age = (datetime.now(timezone.utc) - created).total_seconds()
-    if age < 0 or (operation != "offsite" and age > 36 * 3600):
+    if age < 0 or (operation not in {"offsite", "offsite-copy"} and age > 36 * 3600):
         raise RuntimeError("BackupNotFresh")
+    if operation == "offsite-copy":
+        if created.isoformat() != os.environ.get("S4P_AIVEN_RECOVERY_SNAPSHOT"):
+            raise RuntimeError("UnapprovedOffsiteSnapshot")
+        from scripts.pg16_to_aiven_pg17 import check_recovery_target
+
+        check_recovery_target()
     publish(stage="restoring", operation=operation, sourceRevision=source_revision,
             backupCreatedAt=created.isoformat(), backupAgeSeconds=round(age))
     with tempfile.TemporaryDirectory(prefix="s4p-independent-recovery-") as folder:
@@ -425,18 +431,35 @@ def verify_backup(operation, *, source=None, source_revision=None):
             publish(stage="rehearsing_schema", restoreVerified=True,
                     restoredRevision=restored_revision, **checks)
             schema_roundtrip(local)
-            if operation == "offsite":
+            if operation in {"offsite", "offsite-copy"}:
                 publish(stage="rehearsing_current_upgrade")
                 head = rehearse_current_upgrade(local)
                 publish(stage="restarting_restored_cluster",
                         currentUpgradeVerified=True, currentUpgradeRevision=head)
                 verify_isolated_restart(local, cluster, options)
                 publish(restartPersistenceVerified=True)
+                if operation == "offsite-copy":
+                    with local.connect() as connection:
+                        certified_tables = business_tables(connection)
+                        certified_rows = fingerprint(connection, names=certified_tables)
             publish(stage="rehearsing_previous_application")
             verify_previous_application(local_url, local, folder)
             publish(stage="verified", rollbackRehearsed=True,
                     rollbackApplicationReady=True, rollbackApplicationSHA=PREVIOUS_APPLICATION,
                     rollbackPreservesAllRows=True, restoreSeconds=round(time.monotonic() - started, 3))
+            if operation == "offsite-copy":
+                from scripts.pg16_to_aiven_pg17 import copy_offsite_recovery
+
+                # The previous-app rehearsal leaves the disposable copy at PARENT.
+                # Apply the already-rehearsed head locally before copying it.
+                with local.begin() as connection:
+                    command.upgrade(migration_config(connection), head)
+                    if fingerprint(connection, names=certified_tables) != certified_rows:
+                        raise RuntimeError("OffsiteRowsChangedBeforeTransfer")
+                    integrity(connection)
+                publish(stage="copying_verified_snapshot_to_aiven")
+                copy_offsite_recovery(local_url)
+                publish(aivenRecoveryCopyVerified=True, aivenRecoveryRevision=head)
             if operation in {"migrate", "rollback"}:
                 destination = change_source(source, operation, rehearsal_passed=True)
                 publish(stage="schema_changed", sourceRevision=destination, sourceRowsPreserved=True)
@@ -466,7 +489,7 @@ def aiven_preflight():
 def recover():
     operation = os.environ.get("S4P_RELEASE_OPERATION", "preflight")
     publish(stage="checking_release_mode")
-    if operation == "offsite":
+    if operation in {"offsite", "offsite-copy"}:
         verify_backup(operation)
         return
     if operation not in {"preflight", "migrate", "rollback", "smoke"}:

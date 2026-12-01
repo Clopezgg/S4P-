@@ -160,7 +160,7 @@ def fingerprint_all(env: dict[str, str]) -> tuple[list[str], dict[str, tuple[int
     return names, {name: fingerprint_table(env, name) for name in names}
 
 
-def check_recovery_target() -> None:
+def recovery_target_environment() -> dict[str, str]:
     uri = os.environ.get("S4P_AIVEN_RECOVERY_DATABASE_URL")
     host = os.environ.get("S4P_AIVEN_EXPECTED_HOST")
     ca_file = os.environ.get("S4P_AIVEN_CA_FILE")
@@ -171,7 +171,11 @@ def check_recovery_target() -> None:
             or target.database != "s4p_recovery" or target.sslmode != "verify-full"):
         raise RuntimeError("UnapprovedAivenRecoveryTarget")
 
-    env = pg_environment(target, ca_file=ca_file)
+    return pg_environment(target, ca_file=ca_file)
+
+
+def check_recovery_target() -> None:
+    env = recovery_target_environment()
     env["PGOPTIONS"] = "-c default_transaction_read_only=on"
     details = one(env, """
         SELECT current_database(), current_setting('server_version_num')::int / 10000,
@@ -180,12 +184,121 @@ def check_recovery_target() -> None:
     """)
     if details != "s4p_recovery|17|on|1":
         raise RuntimeError("UnexpectedAivenRecoverySession")
-    if nonempty_objects(env):
+    if int(one(env, RECOVERY_OBJECTS)):
         raise RuntimeError("AivenRecoveryDatabaseNotEmpty")
     print(json.dumps({
         "phase": "aiven_recovery_preflight", "targetPG": 17, "targetEmpty": True,
         "tlsVerified": True, "readOnly": True,
     }), flush=True)
+
+
+RECOVERY_OBJECTS = """
+    SELECT count(*) FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+      AND n.nspname NOT LIKE 'pg_%' AND c.relkind IN ('r','p','S','v','m','f')
+"""
+
+
+def recovery_fingerprint_sql(table: str) -> str:
+    if not TABLE.fullmatch(table):
+        raise RuntimeError("Unrecognized recovery table")
+    return (
+        "SELECT count(*)::text || ':' || encode(sha256(convert_to("
+        "coalesce(string_agg(to_jsonb(t)::text, chr(10) ORDER BY to_jsonb(t)::text COLLATE \"C\"), ''),"
+        f"'UTF8')), 'hex') FROM public.\"{table}\" AS t"
+    )
+
+
+def restore_recovery_transaction(
+    target_env: dict[str, str], dump: pathlib.Path, checks: dict[str, str],
+) -> None:
+    """Copy into the dedicated database and commit only after SQL parity checks."""
+    if (target_env["PGDATABASE"] != "s4p_recovery"
+            or target_env["PGSSLMODE"] != "verify-full"):
+        raise RuntimeError("UnapprovedAivenRecoveryTarget")
+    guard = f"""
+        SELECT pg_advisory_xact_lock(73470014);
+        DO $s4p$
+        BEGIN
+            IF current_database() <> 's4p_recovery'
+                OR current_setting('server_version_num')::int / 10000 <> 17
+                OR NOT coalesce((SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()), false)
+                OR ({RECOVERY_OBJECTS}) <> 0 THEN
+                RAISE EXCEPTION 'Invalid or occupied recovery destination';
+            END IF;
+        END;
+        $s4p$;
+    """
+    assertions = ["SET LOCAL TIME ZONE 'UTC';", "SET LOCAL DateStyle = 'ISO, YMD';",
+                  "DO $s4p$ BEGIN"]
+    for table, expected in checks.items():
+        if not re.fullmatch(r"[0-9]+:[0-9a-f]{64}", expected):
+            raise RuntimeError("Invalid recovery fingerprint")
+        assertions.append(f"""
+            IF ({recovery_fingerprint_sql(table)}) IS DISTINCT FROM '{expected}' THEN
+                RAISE EXCEPTION 'Recovery row fingerprint mismatch';
+            END IF;
+        """)
+    assertions.append("END; $s4p$;")
+    with tempfile.TemporaryDirectory(prefix="s4p-recovery-guards-") as folder:
+        path = pathlib.Path(folder)
+        before, after = path / "before.sql", path / "after.sql"
+        before.write_text(guard)
+        after.write_text("\n".join(assertions))
+        subprocess.run(
+            ["psql", "-X", "-q", "--single-transaction", "-v", "ON_ERROR_STOP=1",
+             "-f", str(before), "-f", str(dump), "-f", str(after)],
+            env=target_env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            check=True, timeout=300,
+        )
+
+
+def dump_recovery_schema(source_env: dict[str, str], folder: pathlib.Path) -> pathlib.Path:
+    archive, listing, dump = (folder / name for name in ("snapshot.pgcustom", "restore.list", "recovery.sql"))
+    subprocess.run(
+        ["pg_dump", "--format=custom", "--schema=public", "--no-owner", "--no-acl",
+         "--file", str(archive)], env=source_env, stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL, check=True, timeout=300,
+    )
+    contents = subprocess.run(
+        ["pg_restore", "--list", str(archive)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        text=True, check=True, timeout=120,
+    ).stdout.splitlines()
+    # A new PostgreSQL database already has its public schema. Restore its
+    # contents while preserving the destination schema and its owner.
+    schema_entry = re.compile(r"^\d+; \d+ \d+ SCHEMA - public(?: |$)")
+    listing.write_text("\n".join(line for line in contents if not schema_entry.match(line)) + "\n")
+    subprocess.run(
+        ["pg_restore", "--exit-on-error", "--no-owner", "--no-acl",
+         "--use-list", str(listing), "--file", str(dump), str(archive)],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=300,
+    )
+    return dump
+
+
+
+def copy_offsite_recovery(local_url: str) -> None:
+    """Transfer the certified disposable loopback copy. Production is never a source."""
+    check_recovery_target()
+    target_env = recovery_target_environment()
+    source = parse_connection(local_url)
+    if (source.host, source.port, source.database) != ("127.0.0.1", 55432, "s4p_restore_release"):
+        raise RuntimeError("UnexpectedOffsiteRecoverySource")
+    source_env = pg_environment(source, source=True)
+    source_env["PGOPTIONS"] += " -c timezone=UTC -c datestyle=ISO,YMD"
+    if int(one(source_env, "SELECT current_setting('server_version_num')")) // 10000 != 17:
+        raise RuntimeError("UnexpectedOffsiteRecoveryVersion")
+    names = tables(source_env)
+    if not {"alembic_version", "users", "roles", "companies", "accounting_documents", "journal_lines"} <= set(names):
+        raise RuntimeError("IncompleteOffsiteRecoverySource")
+    financial_integrity(source_env)
+    checks = {table: one(source_env, recovery_fingerprint_sql(table)) for table in names}
+    with tempfile.TemporaryDirectory(prefix="s4p-offsite-transfer-") as folder:
+        dump = dump_recovery_schema(source_env, pathlib.Path(folder))
+        restore_recovery_transaction(target_env, dump, checks)
+    financial_integrity(target_env)
+
 
 
 def clone() -> None:

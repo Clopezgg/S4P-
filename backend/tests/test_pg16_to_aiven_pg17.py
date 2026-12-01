@@ -105,13 +105,40 @@ def test_recovery_probe_only_accepts_verified_dedicated_database(
         assert env["PGOPTIONS"] == "-c default_transaction_read_only=on"
         assert env["PGSSLROOTCERT"] == str(ca)
         assert env["PGSSLMODE"] == "verify-full"
-        assert "pg_stat_ssl" in sql
-        return "s4p_recovery|17|on|1"
+        if "pg_stat_ssl" in sql:
+            return "s4p_recovery|17|on|1"
+        assert "pg_namespace" in sql
+        return "0"
 
     monkeypatch.setattr(module, "one", check_query)
-    monkeypatch.setattr(module, "nonempty_objects", lambda env: 0)
     if accepted:
         module.check_recovery_target()
     else:
         with pytest.raises(RuntimeError, match="UnapprovedAivenRecoveryTarget"):
             module.check_recovery_target()
+
+
+
+def test_offsite_restore_refuses_default_database_even_with_verified_tls(tmp_path):
+    with pytest.raises(RuntimeError, match="UnapprovedAivenRecoveryTarget"):
+        module.restore_recovery_transaction(
+            {"PGDATABASE": "defaultdb", "PGSSLMODE": "verify-full"}, tmp_path / "snapshot.sql", {},
+        )
+
+
+def test_offsite_restore_binds_emptiness_and_parity_to_one_transaction(tmp_path, monkeypatch):
+    def run(command, **kwargs):
+        assert command[0] == "psql"
+        assert "--single-transaction" in command
+        assert "ON_ERROR_STOP=1" in command
+        assert "pg_advisory_xact_lock" in Path(command[command.index("-f") + 1]).read_text()
+        assert "pg_stat_ssl" in Path(command[command.index("-f") + 1]).read_text()
+        assert "Recovery row fingerprint mismatch" in Path(command[-1]).read_text()
+        assert "public.\"users\"" in Path(command[-1]).read_text()
+        assert kwargs["check"]
+
+    monkeypatch.setattr(module.subprocess, "run", run)
+    module.restore_recovery_transaction(
+        {"PGDATABASE": "s4p_recovery", "PGSSLMODE": "verify-full"},
+        tmp_path / "snapshot.sql", {"users": "1:" + "a" * 64},
+    )
