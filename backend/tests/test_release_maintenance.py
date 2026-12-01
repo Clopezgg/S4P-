@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
@@ -176,3 +177,15 @@ def test_offsite_can_rehearse_an_old_snapshot_without_weakening_preflight(monkey
         maintenance.verify_backup("offsite")
     assert maintenance.REPORT["backupCreatedAt"] == snapshot_time.isoformat()
     assert maintenance.REPORT["sourceRevision"] is None
+
+
+
+def test_current_upgrade_keeps_restored_schema_and_rows_after_rehearsal(recovery_database):
+    engine = recovery_database
+    maintenance.change_source(engine, "migrate", rehearsal_passed=True)
+    before = snapshot(engine)
+    with engine.connect() as connection:
+        config = maintenance.migration_config(connection)
+        head = ScriptDirectory.from_config(config).get_current_head()
+    assert maintenance.rehearse_current_upgrade(engine) == head
+    assert snapshot(engine) == before

@@ -26,6 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
@@ -129,13 +130,16 @@ def integrity(connection):
     }
 
 
-def fingerprint(connection):
-    """Full row-content digest kept in memory only, never published."""
-    digest = hashlib.sha256()
-    names = connection.execute(text(
+def business_tables(connection):
+    return connection.execute(text(
         "SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename <> 'alembic_version' ORDER BY tablename"
     )).scalars().all()
-    for name in names:
+
+
+def fingerprint(connection, *, names=None):
+    """Full row-content digest kept in memory only, never published."""
+    digest = hashlib.sha256()
+    for name in business_tables(connection) if names is None else names:
         quoted = connection.dialect.identifier_preparer.quote_identifier(name)
         digest.update(name.encode() + b"\0")
         expression = "to_jsonb(t)"
@@ -154,10 +158,15 @@ def fingerprint(connection):
     return digest.digest()
 
 
-def migrate(connection, destination):
+def migration_config(connection):
     cfg = Config(str(Path(__file__).parent / "alembic.ini"))
     cfg.set_main_option("script_location", str(Path(__file__).parent / "alembic"))
     cfg.attributes["connection"] = connection
+    return cfg
+
+
+def migrate(connection, destination):
+    cfg = migration_config(connection)
     if destination == TARGET:
         command.upgrade(cfg, TARGET)
     elif destination == PARENT:
@@ -183,6 +192,27 @@ def schema_roundtrip(engine):
             migrate(connection, TARGET)
         integrity(connection)
     return True
+
+
+def rehearse_current_upgrade(engine):
+    """Verify the repository head and preserve restored rows in a disposable DB."""
+    with engine.connect() as connection:
+        with connection.begin() as transaction:
+            names = business_tables(connection)
+            before = fingerprint(connection, names=names)
+            cfg = migration_config(connection)
+            head = ScriptDirectory.from_config(cfg).get_current_head()
+            if head is None:
+                raise RuntimeError("MissingMigrationHead")
+            command.upgrade(cfg, head)
+            actual = connection.execute(text("SELECT version_num FROM alembic_version")).scalars().all()
+            if actual != [head]:
+                raise RuntimeError("CurrentUpgradeRevisionMismatch")
+            if fingerprint(connection, names=names) != before:
+                raise RuntimeError("CurrentUpgradeChangedRows")
+            integrity(connection)
+            transaction.rollback()
+    return head
 
 
 def change_source(engine, operation, rehearsal_passed):
@@ -380,6 +410,10 @@ def verify_backup(operation, *, source=None, source_revision=None):
             publish(stage="rehearsing_schema", restoreVerified=True,
                     restoredRevision=restored_revision, **checks)
             schema_roundtrip(local)
+            if operation == "offsite":
+                publish(stage="rehearsing_current_upgrade")
+                head = rehearse_current_upgrade(local)
+                publish(currentUpgradeVerified=True, currentUpgradeRevision=head)
             publish(stage="rehearsing_previous_application")
             verify_previous_application(local_url, local, folder)
             publish(stage="verified", rollbackRehearsed=True,

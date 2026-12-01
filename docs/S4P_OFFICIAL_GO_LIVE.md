@@ -104,7 +104,27 @@ deploy the reviewed commit there. Keep the existing protected backup and bridge
 credentials in Render. The drill reads the latest completed offsite snapshot,
 verifies the encrypted archive and restores it into a disposable loopback
 PostgreSQL cluster. Check the `S4P_RECOVERY` result for the backup timestamp,
-restored revision, integrity checks, rollback rehearsal and cluster cleanup.
+restored revision, integrity checks, upgrade to the current Alembic head,
+rollback rehearsal and cluster cleanup.
 The report leaves the source revision unset. Record the backup age and identify
 any writes between the snapshot and the source outage before approving cutover.
 Production preflight still requires a fresh backup from a reachable source.
+
+
+### 2026-12-01 production recovery checkpoint
+
+- Render PostgreSQL 16 reports billing suspension following its 2026-11-27
+  expiry. The API startup log shows a connection failure resolving that
+  instance. The external IP allowlist remains closed.
+- Render recovery deploy `dep-dc7ilp8n74is73bbke3g` ran commit
+  `db191b87fa43d908a83d438bea767f2fb1d68182` in offsite mode. It restored
+  the real snapshot dated 2026-11-27 09:44:52 UTC to isolated PostgreSQL 17.
+  The report recorded revision `9083ca4ebf44`, ERP tables, companies and
+  identity present, validated foreign keys, and ledger balance. It recorded
+  no posted documents or receipts in this snapshot.
+- The historical rollback rehearsal preserved business rows, booted the
+  pinned previous application and removed the temporary cluster. Source
+  parity and any writes after the snapshot remain unverified.
+- The owner elected to continue without a paid reactivation. The free
+  Aiven candidate was powered on for evaluation. Production cutover,
+  authenticated production smoke and fresh automatic backups remain open.
