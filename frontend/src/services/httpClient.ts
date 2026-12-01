@@ -148,12 +148,23 @@ async function throwApiError(response: Response, path: string): Promise<never> {
 }
 
 const activeApiReads = new Map<AbortController, Promise<unknown>>()
+let apiReadsPaused = false
+
+export function pauseApiReads(): void {
+  apiReadsPaused = true
+}
+
+export function resumeApiReads(): void {
+  apiReadsPaused = false
+}
 
 function trackApiRead<T>(run: (signal: AbortSignal) => Promise<T>, callerSignal?: AbortSignal | null): Promise<T> {
+  if (apiReadsPaused || callerSignal?.aborted) {
+    return Promise.reject(callerSignal?.reason ?? new DOMException('API read cancelled', 'AbortError'))
+  }
   const controller = new AbortController()
   const forwardAbort = () => controller.abort(callerSignal?.reason)
-  if (callerSignal?.aborted) forwardAbort()
-  else callerSignal?.addEventListener('abort', forwardAbort, { once: true })
+  callerSignal?.addEventListener('abort', forwardAbort, { once: true })
   const request = run(controller.signal)
   activeApiReads.set(controller, request)
   const cleanup = () => {

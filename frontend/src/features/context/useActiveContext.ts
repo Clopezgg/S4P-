@@ -9,7 +9,7 @@ export function useActiveContext() {
 
   const query = useQuery<ActiveUIContext>({
     queryKey: CONTEXT_QUERY_KEY,
-    queryFn: contextService.get,
+    queryFn: ({ signal }) => contextService.get(signal),
   })
 
   const mutation = useMutation({

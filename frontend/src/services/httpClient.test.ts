@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, apiFetch, apiFetchBlob, cancelPendingApiReads, clearEditCapability, friendlyApiMessage, storeEditCapability } from './httpClient'
+import {
+  ApiError, apiFetch, apiFetchBlob, cancelPendingApiReads, clearEditCapability,
+  friendlyApiMessage, pauseApiReads, resumeApiReads, storeEditCapability,
+} from './httpClient'
 
 describe('httpClient', () => {
   afterEach(() => {
@@ -110,6 +113,7 @@ describe('httpClient', () => {
 
 describe('pending API read cancellation', () => {
   afterEach(async () => {
+    resumeApiReads()
     await cancelPendingApiReads()
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
@@ -153,6 +157,21 @@ describe('pending API read cancellation', () => {
     owner.abort()
     await rejection
     expect(signals[0].aborted).toBe(true)
+  })
+
+  it('prevents context refetches during logout and resumes reads on failure or a new session', async () => {
+    const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(new Response('{}', { status: 200 })))
+    vi.stubGlobal('fetch', fetchMock)
+
+    pauseApiReads()
+    await cancelPendingApiReads()
+    await expect(apiFetch('/context')).rejects.toMatchObject({ name: 'AbortError' })
+    expect(fetchMock).not.toHaveBeenCalled()
+    await expect(apiFetch('/auth/logout', { method: 'POST' })).resolves.toEqual({})
+
+    resumeApiReads()
+    await expect(apiFetch('/context')).resolves.toEqual({})
+    expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
   it('never cancels an in-flight financial POST', async () => {
