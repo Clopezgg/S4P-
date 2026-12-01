@@ -197,12 +197,6 @@ def record_external_settlement(
         plan, payload.occurrence_due_date
     ):
         raise HTTPException(422, "No existe esa cuota en el calendario del compromiso")
-    prior = db.execute(select(func.coalesce(func.sum(ObligationSettlement.amount), 0)).where(
-        ObligationSettlement.plan_id == plan.id,
-        ObligationSettlement.occurrence_due_date == payload.occurrence_due_date,
-    )).scalar_one()
-    if payload.amount > plan.amount - Decimal(prior):
-        raise HTTPException(422, "El importe supera el saldo de la cuota")
     reference = payload.reference.strip()
     if len(reference) < 3:
         raise HTTPException(422, "Introduce una referencia válida")
@@ -211,6 +205,12 @@ def record_external_settlement(
         ObligationSettlement.reference == reference,
     )).first():
         raise HTTPException(409, "Ya existe un pago de seguimiento con esa referencia")
+    prior = db.execute(select(func.coalesce(func.sum(ObligationSettlement.amount), 0)).where(
+        ObligationSettlement.plan_id == plan.id,
+        ObligationSettlement.occurrence_due_date == payload.occurrence_due_date,
+    )).scalar_one()
+    if payload.amount > plan.amount - Decimal(prior):
+        raise HTTPException(422, "El importe supera el saldo de la cuota")
     row = ObligationSettlement(
         plan_id=plan.id, occurrence_due_date=payload.occurrence_due_date,
         payment_date=payload.payment_date, amount=payload.amount,
