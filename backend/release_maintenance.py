@@ -3,6 +3,7 @@
 Default preflight only SELECTs production. Restore/rehearsal writes are confined
 to a disposable loopback PG cluster. Explicit env-selected migrate/rollback
 operations are restricted to the one reviewed revision, after real restoration.
+The offsite mode restores the last completed snapshot without contacting production.
 HTTP exposes only a fixed sanitized report; it accepts no operations or SQL.
 """
 from __future__ import annotations
@@ -331,9 +332,75 @@ def production_smoke(source):
             productionAssetsVerified=True, auditorWriteGrantRevoked=True, **result)
 
 
+def verify_backup(operation, *, source=None, source_revision=None):
+    from app.services.backup_worker import _bridge, _json_call
+    from restore_from_supabase import restore_to_test_database
+
+    latest = _json_call(_bridge(), "status")
+    if not latest.get("available"):
+        raise RuntimeError("BackupUnavailable")
+    created = datetime.fromisoformat(latest["createdAt"].replace("Z", "+00:00"))
+    age = (datetime.now(timezone.utc) - created).total_seconds()
+    if age < 0 or (operation != "offsite" and age > 36 * 3600):
+        raise RuntimeError("BackupNotFresh")
+    publish(stage="restoring", operation=operation, sourceRevision=source_revision,
+            backupCreatedAt=created.isoformat(), backupAgeSeconds=round(age))
+    with tempfile.TemporaryDirectory(prefix="s4p-independent-recovery-") as folder:
+        cluster = Path(folder) / "pgdata"
+        password = secrets.token_urlsafe(32)
+        password_file = Path(folder) / "password"
+        password_file.write_text(password)
+        password_file.chmod(0o600)
+        run(["initdb", "-D", str(cluster), "-U", "recovery", "--pwfile", str(password_file),
+             "--auth-host=scram-sha-256", "--auth-local=trust", "--no-locale", "--encoding=UTF8"])
+        options = (f"-h 127.0.0.1 -k {folder} -p 55432 -c shared_buffers=16MB "
+                   "-c max_connections=10 -c work_mem=1MB")
+        run(["pg_ctl", "-D", str(cluster), "-o", options, "-w", "start", "-l", str(Path(folder) / "postgres.log")])
+        local_url = f"postgresql+psycopg://recovery:{password}@127.0.0.1:55432/s4p_restore_release"
+        env = os.environ.copy()
+        for override in ("PGHOSTADDR", "PGSERVICE", "PGSERVICEFILE"):
+            env.pop(override, None)
+        env.update(PGHOST="127.0.0.1", PGPORT="55432", PGUSER="recovery",
+                   PGPASSWORD=password, PGSSLMODE="disable")
+        started = time.monotonic()
+        local = None
+        try:
+            run(["createdb", "s4p_restore_release"], env=env)
+            restore_to_test_database(local_url, latest=latest)
+            local = create_engine(local_url)
+            publish(stage="checking_restored_integrity")
+            with local.connect() as connection:
+                connection.execute(text("SET TRANSACTION READ ONLY"))
+                restored_revision = revision(connection)
+                checks = integrity(connection)
+            if source_revision is not None and restored_revision != source_revision and not (
+                restored_revision == PARENT and source_revision == TARGET
+            ):
+                raise RuntimeError("BackupRevisionMismatch")
+            publish(stage="rehearsing_schema", restoreVerified=True,
+                    restoredRevision=restored_revision, **checks)
+            schema_roundtrip(local)
+            publish(stage="rehearsing_previous_application")
+            verify_previous_application(local_url, local, folder)
+            publish(stage="verified", rollbackRehearsed=True,
+                    rollbackApplicationReady=True, rollbackApplicationSHA=PREVIOUS_APPLICATION,
+                    rollbackPreservesAllRows=True, restoreSeconds=round(time.monotonic() - started, 3))
+            if operation in {"migrate", "rollback"}:
+                destination = change_source(source, operation, rehearsal_passed=True)
+                publish(stage="schema_changed", sourceRevision=destination, sourceRowsPreserved=True)
+        finally:
+            if local is not None:
+                local.dispose()
+            run(["pg_ctl", "-D", str(cluster), "-m", "fast", "-w", "stop"])
+    publish(status="success", stage="complete", temporaryClusterRemoved=True)
+
+
 def recover():
     operation = os.environ.get("S4P_RELEASE_OPERATION", "preflight")
     publish(stage="checking_release_mode")
+    if operation == "offsite":
+        verify_backup(operation)
+        return
     if operation not in {"preflight", "migrate", "rollback", "smoke"}:
         raise RuntimeError("UnsupportedOperation")
     if operation != "preflight":
@@ -341,13 +408,9 @@ def recover():
         if (len(approved_sha) != 40 or approved_sha != os.environ.get("RENDER_GIT_COMMIT")
                 or os.environ.get("S4P_APPROVE_SCHEMA_CHANGE") != TARGET):
             raise RuntimeError("ExplicitRevisionAndSHAAcceptanceRequired")
-    # Operational stages must be safe for the public sanitized /status endpoint.
-    # Never emit values, private URLs, credentials or provider exceptions.
     publish(stage="reading_protected_configuration")
-    # Read settings only after validating operation; never run app bootstrap.
     from app.core.config import get_settings
-    from app.services.backup_worker import _bridge, _json_call, create_encrypted_backup
-    from restore_from_supabase import restore_to_test_database
+    from app.services.backup_worker import create_encrypted_backup
 
     source_url = get_settings().database_url
     source_address = make_url(source_url)
@@ -364,64 +427,10 @@ def recover():
             connection.execute(text("SET TRANSACTION READ ONLY"))
             source_revision = revision(connection)
             integrity(connection)
-        # The last scheduled backup may predate a separately approved schema
-        # change. Take a fresh encrypted snapshot before this recovery drill;
-        # pg_dump only reads production, immutable archives remain offsite.
+        # A preflight against a live source requires a fresh backup of that source.
         publish(stage="taking_current_schema_backup")
         create_encrypted_backup(force=True)
-        latest = _json_call(_bridge(), "status")
-        created = datetime.fromisoformat(latest["createdAt"].replace("Z", "+00:00"))
-        age = (datetime.now(timezone.utc) - created).total_seconds()
-        if not latest.get("available") or not 0 <= age <= 36 * 3600:
-            raise RuntimeError("BackupNotFresh")
-        publish(stage="restoring", operation=operation, sourceRevision=source_revision,
-                backupCreatedAt=created.isoformat(), backupAgeSeconds=round(age))
-        with tempfile.TemporaryDirectory(prefix="s4p-independent-recovery-") as folder:
-            cluster = Path(folder) / "pgdata"
-            password = secrets.token_urlsafe(32)
-            password_file = Path(folder) / "password"
-            password_file.write_text(password)
-            password_file.chmod(0o600)
-            run(["initdb", "-D", str(cluster), "-U", "recovery", "--pwfile", str(password_file),
-                 "--auth-host=scram-sha-256", "--auth-local=trust", "--no-locale", "--encoding=UTF8"])
-            options = (f"-h 127.0.0.1 -k {folder} -p 55432 -c shared_buffers=16MB "
-                       "-c max_connections=10 -c work_mem=1MB")
-            run(["pg_ctl", "-D", str(cluster), "-o", options, "-w", "start", "-l", str(Path(folder) / "postgres.log")])
-            local_url = f"postgresql+psycopg://recovery:{password}@127.0.0.1:55432/s4p_restore_release"
-            env = os.environ.copy()
-            env.update(PGHOST="127.0.0.1", PGPORT="55432", PGUSER="recovery",
-                       PGPASSWORD=password, PGSSLMODE="disable")
-            started = time.monotonic()
-            local = None
-            try:
-                run(["createdb", "s4p_restore_release"], env=env)
-                restore_to_test_database(local_url)
-                local = create_engine(local_url)
-                publish(stage="checking_restored_integrity")
-                with local.connect() as connection:
-                    connection.execute(text("SET TRANSACTION READ ONLY"))
-                    restored_revision = revision(connection)
-                    checks = integrity(connection)
-                if restored_revision != source_revision and not (
-                    restored_revision == PARENT and source_revision == TARGET
-                ):
-                    raise RuntimeError("BackupRevisionMismatch")
-                publish(stage="rehearsing_schema")
-                schema_roundtrip(local)
-                publish(stage="rehearsing_previous_application")
-                verify_previous_application(local_url, local, folder)
-                publish(stage="verified", restoreVerified=True, rollbackRehearsed=True,
-                        rollbackApplicationReady=True, rollbackApplicationSHA=PREVIOUS_APPLICATION,
-                        rollbackPreservesAllRows=True, restoreSeconds=round(time.monotonic() - started, 3),
-                        restoredRevision=restored_revision, **checks)
-                if operation != "preflight":
-                    destination = change_source(source, operation, rehearsal_passed=True)
-                    publish(stage="schema_changed", sourceRevision=destination, sourceRowsPreserved=True)
-            finally:
-                if local is not None:
-                    local.dispose()
-                run(["pg_ctl", "-D", str(cluster), "-m", "fast", "-w", "stop"])
-        publish(status="success", stage="complete", temporaryClusterRemoved=True)
+        verify_backup(operation, source=source, source_revision=source_revision)
     finally:
         source.dispose()
 

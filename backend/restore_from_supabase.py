@@ -24,10 +24,11 @@ def _validate_empty_isolated_target(target_dsn: str):
     return s4p_backup.validate_empty_restore_target(target_dsn)
 
 
-def restore_to_test_database(target_dsn: str) -> None:
+def restore_to_test_database(target_dsn: str, *, latest: dict | None = None) -> None:
     target_env, target_id = _validate_empty_isolated_target(target_dsn)
     bridge = _bridge()
-    latest = _json_call(bridge, "status")
+    if latest is None:
+        latest = _json_call(bridge, "status")
     if not latest.get("available"):
         raise RuntimeError("No completed offsite backup was found")
     manifest_key = latest.get("manifestKey", "")

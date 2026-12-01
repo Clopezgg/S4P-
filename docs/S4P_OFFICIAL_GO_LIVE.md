@@ -95,3 +95,16 @@ Any required schema migration is a separate, supervised release activity:
 
 An application startup aborted by the read-only check is **not** authorization
 to migrate production automatically or open the database IP allowlist.
+
+
+### Recovery drill when the source database is unavailable
+
+Set `S4P_RELEASE_OPERATION=offsite` on the isolated Render recovery service and
+deploy the reviewed commit there. Keep the existing protected backup and bridge
+credentials in Render. The drill reads the latest completed offsite snapshot,
+verifies the encrypted archive and restores it into a disposable loopback
+PostgreSQL cluster. Check the `S4P_RECOVERY` result for the backup timestamp,
+restored revision, integrity checks, rollback rehearsal and cluster cleanup.
+The report leaves the source revision unset. Record the backup age and identify
+any writes between the snapshot and the source outage before approving cutover.
+Production preflight still requires a fresh backup from a reachable source.

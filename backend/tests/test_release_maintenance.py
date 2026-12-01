@@ -1,5 +1,6 @@
 """Real PG DDL transactions: recovery must never stamp or lose business rows."""
 import uuid
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -131,3 +132,47 @@ def test_authenticated_smoke_uses_real_session_and_revokes_it(client):
     result = maintenance.authenticated_read_smoke(client, BOOTSTRAP_ADMIN_EMAIL, BOOTSTRAP_ADMIN_PASSWORD)
     assert all(result.values())
     assert client.get("/api/auth/me").status_code == 401
+
+
+
+def test_offsite_mode_bypasses_live_database_and_backup_creation(monkeypatch):
+    from app.core import config
+    from app.services import backup_worker
+
+    def forbid_live_access(*args, **kwargs):
+        pytest.fail("offsite mode must not open or back up the production database")
+
+    modes = []
+    monkeypatch.setenv("S4P_RELEASE_OPERATION", "offsite")
+    monkeypatch.setattr(config, "get_settings", forbid_live_access)
+    monkeypatch.setattr(backup_worker, "create_encrypted_backup", forbid_live_access)
+    monkeypatch.setattr(maintenance, "create_engine", forbid_live_access)
+    monkeypatch.setattr(maintenance, "verify_backup", modes.append)
+    maintenance.recover()
+    assert modes == ["offsite"]
+
+
+def test_offsite_can_rehearse_an_old_snapshot_without_weakening_preflight(monkeypatch):
+    from app.services import backup_worker
+
+    class ClusterSetupReached(Exception):
+        pass
+
+    snapshot_time = datetime.now(timezone.utc) - timedelta(days=4)
+    latest = {"available": True, "createdAt": snapshot_time.isoformat()}
+    monkeypatch.setattr(backup_worker, "_bridge", object)
+    monkeypatch.setattr(backup_worker, "_json_call", lambda bridge, op: latest)
+    monkeypatch.setattr(maintenance, "REPORT", {})
+
+    def stop_before_postgres(command, **kwargs):
+        assert command[0] == "initdb"
+        raise ClusterSetupReached
+
+    monkeypatch.setattr(maintenance, "run", stop_before_postgres)
+    for mode in ("preflight", "migrate", "rollback"):
+        with pytest.raises(RuntimeError, match="BackupNotFresh"):
+            maintenance.verify_backup(mode)
+    with pytest.raises(ClusterSetupReached):
+        maintenance.verify_backup("offsite")
+    assert maintenance.REPORT["backupCreatedAt"] == snapshot_time.isoformat()
+    assert maintenance.REPORT["sourceRevision"] is None
