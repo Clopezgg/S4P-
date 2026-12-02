@@ -132,7 +132,10 @@ def test_offsite_restore_binds_emptiness_and_parity_to_one_transaction(tmp_path,
         assert "--single-transaction" in command
         assert "ON_ERROR_STOP=1" in command
         assert "pg_advisory_xact_lock" in Path(command[command.index("-f") + 1]).read_text()
-        assert "pg_stat_ssl" in Path(command[command.index("-f") + 1]).read_text()
+        guard = Path(command[command.index("-f") + 1]).read_text()
+        assert "pg_stat_ssl" in guard
+        assert "CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA public;" in guard
+        assert guard.index("Invalid or occupied recovery destination") < guard.index("CREATE EXTENSION")
         assert "Recovery row fingerprint mismatch" in Path(command[-1]).read_text()
         assert "public.\"users\"" in Path(command[-1]).read_text()
         assert kwargs["check"]

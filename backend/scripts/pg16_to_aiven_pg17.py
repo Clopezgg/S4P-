@@ -229,6 +229,9 @@ def restore_recovery_transaction(
             END IF;
         END;
         $s4p$;
+        -- Schema-filtered pg_dump omits extension definitions, but fiscal
+        -- exclusion constraints require the UUID GiST operator class.
+        CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA public;
     """
     assertions = ["SET LOCAL TIME ZONE 'UTC';", "SET LOCAL DateStyle = 'ISO, YMD';",
                   "DO $s4p$ BEGIN"]
