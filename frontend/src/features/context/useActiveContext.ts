@@ -22,6 +22,8 @@ export function useActiveContext() {
   return {
     context: query.data ?? { activeProjectId: null, activeProjectName: null },
     isLoading: query.isLoading,
-    setActiveProject: (activeProjectId: string | null) => mutation.mutate(activeProjectId),
+    // Keep the command stable while a mutation rerenders the shell.
+    // Topbar effects must not repeatedly submit the same context reset.
+    setActiveProject: mutation.mutate,
   }
 }
