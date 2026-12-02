@@ -27,3 +27,6 @@ for (const name of ['manifest.webmanifest', 'favicon.svg', 'pwa-icon.svg']) {
 assert.ok(urls.every((url) => !/^https?:/i.test(url) && /\.(?:svg|png|webmanifest)$/.test(url)),
   'Only first-party installation metadata/icons may be precached; never HTML, JS, CSS or API responses')
 console.log('S4P service worker: installation metadata preserved; ERP bundles and API data excluded')
+
+assert.ok(!worker.includes('NetworkOnly'),
+  'API requests must bypass the worker so page AbortSignals own their lifetime')

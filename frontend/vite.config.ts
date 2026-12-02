@@ -23,12 +23,9 @@ export default defineConfig({
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         skipWaiting: true,
-        runtimeCaching: [
-          {
-            urlPattern: /\/api\//,
-            handler: 'NetworkOnly',
-          },
-        ],
+        // Keep API fetches owned by the page: NetworkOnly interception
+        // can outlive AbortSignal cancellation during Safari navigation.
+        runtimeCaching: [],
       },
     }),
   ],
