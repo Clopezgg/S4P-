@@ -272,7 +272,11 @@ def get_spending(db: Session, *, project_id: uuid.UUID,
                AccountingDocument.document_type_code.label("document_type_code"),
                AccountingDocument.effective_date.label("effective_date"),
                AccountingDocument.description.label("description"), AccountingDocument.status.label("status"),
-               func.sum(JournalLine.debit_amount - JournalLine.credit_amount).label("amount"))
+               func.sum(JournalLine.debit_amount - JournalLine.credit_amount).label("amount"),
+               func.max(JournalLine.extra_dimensions['s4pPayment']['beneficiaryName'].astext).label('beneficiary_name'),
+               func.max(JournalLine.extra_dimensions['s4pPayment']['paymentMethod'].astext).label('payment_method'),
+               func.max(JournalLine.extra_dimensions['s4pPayment']['reference'].astext).label('payment_reference'),
+               func.max(JournalLine.extra_dimensions['s4pPayment']['operationType'].astext).label('operation_type'))
         .join(JournalLine, JournalLine.accounting_document_id == AccountingDocument.id)
         .join(Account, Account.id == JournalLine.account_id)
         .join(ChartOfAccount, ChartOfAccount.id == Account.chart_of_account_id)
@@ -300,6 +304,8 @@ def get_spending(db: Session, *, project_id: uuid.UUID,
         conditions.append(
             costs.c.description.ilike(f"%{needle}%", escape="\\")
             | costs.c.document_number.ilike(f"%{needle}%", escape="\\")
+            | costs.c.beneficiary_name.ilike(f"%{needle}%", escape="\\")
+            | costs.c.payment_reference.ilike(f"%{needle}%", escape="\\")
         )
     filtered_total, filtered_count = db.execute(
         select(func.coalesce(func.sum(costs.c.amount), 0), func.count())
