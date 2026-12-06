@@ -68,6 +68,7 @@ export interface ProjectSpending {
   projectId: string
   currencyCode: string
   totalExpenses: string
+  totalPaid?: string | null
   totalRemittances: string | null
   scopeLimited: boolean
   expenseCount: number
