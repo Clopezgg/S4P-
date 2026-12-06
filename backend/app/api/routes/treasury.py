@@ -16,6 +16,7 @@ from app.models.supplier import Supplier
 from app.models.treasury import (
     BankStatementLine,
     FundRestriction,
+    GeneralExpense,
     Remittance,
     TreasuryAccount,
 )
@@ -272,6 +273,8 @@ def create_general_expense(
         action="create",
         company_id=payload.company_id,
     )
+    if payload.project_id is not None:
+        assert_project_access(db, user_id=user.id, resource='project', action='read', project_id=payload.project_id)
     outcome = None
     try:
         if idempotency_key:
@@ -279,7 +282,7 @@ def create_general_expense(
                 db,
                 key=idempotency_key,
                 command="treasury.general_expense.create",
-                payload=payload.model_dump(mode="json"),
+                payload=payload.model_dump(mode="json", exclude={"payment_details"} if payload.payment_details is None else set()),
             )
             if outcome.is_replay:
                 return GeneralExpenseResponse.model_validate(outcome.record.result)
@@ -992,17 +995,16 @@ def download_voucher(
     # Beneficiario: preferimos el registro real (Supplier/Worker/Customer);
     # el texto libre `beneficiary` solo se usa como fallback.
     issued = db.scalar(select(VoucherIssuance).where(VoucherIssuance.accounting_document_id == document.id))
-    payment = next((line.extra_dimensions['s4pPayment'] for line in db.scalars(select(JournalLine).where(JournalLine.accounting_document_id == document.id)) if line.extra_dimensions and line.extra_dimensions.get('s4pPayment')), None)
+    expense = db.scalar(select(GeneralExpense).where(GeneralExpense.accounting_document_id == document.id, GeneralExpense.company_id == document.company_id))
+    payment = None if expense is None else next((line.extra_dimensions['s4pPayment'] for line in db.scalars(select(JournalLine).where(JournalLine.accounting_document_id == document.id, JournalLine.account_id == expense.expense_account_id)) if line.extra_dimensions and line.extra_dimensions.get('s4pPayment')), None)
     if payment:
         beneficiary = payment['beneficiaryName']
         payment_method = payment['paymentMethod']
         beneficiary_type = None
         beneficiary_id = None
-        from app.models.treasury import GeneralExpense
-        expense = db.scalar(select(GeneralExpense).where(GeneralExpense.accounting_document_id == document.id))
         if expense is not None:
             treasury_account_id = expense.treasury_account_id
-    if issued and not (beneficiary_type or beneficiary_id or beneficiary or payment_method):
+    if issued:
         payment_method = issued.payment_method_snapshot
         resolved_beneficiary = issued.beneficiary_name_snapshot
     elif beneficiary_type and beneficiary_id:
@@ -1046,7 +1048,7 @@ def download_voucher(
     # documento contable de este comprobante.
     if not payment_method or not payment_method.strip():
         raise HTTPException(422, "Indica el método de pago.")
-    if payment_method.strip().upper() in _METHODS_REQUIRING_EVIDENCE:
+    if not issued and (payment_method.strip().upper() in _METHODS_REQUIRING_EVIDENCE or (payment and payment_method == 'CARD')):
         has_evidence = (
             db.query(Evidence.id)
             .filter(
