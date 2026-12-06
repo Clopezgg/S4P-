@@ -125,13 +125,12 @@ export function ProjectWorkHome({ projectId }: { projectId: string }) {
       {currentParent ? <Button variant="secondary" onClick={() => setActiveProject(currentParent.id)}>Ver toda la obra: {currentParent.name}</Button> : null}
     </div></header>
     <div className="nx-work-actions">
-      {grants.has('treasury.general_expense:create') && needsAccounts ? <Button disabled={p.status !== 'ACTIVE'} onClick={() => setEntry('expense')}>Registrar gasto</Button> : null}
+      {grants.has('treasury.general_expense:create') && needsAccounts ? <Button onClick={() => setEntry('expense')}>Registrar gasto</Button> : null}
       {grants.has('treasury.remittance:create') && needsAccounts ? <Button variant="secondary" onClick={() => setEntry('remittance')}>Registrar remesa</Button> : null}
       <a href="#gastos-de-la-obra">Todos los gastos</a>
       {grants.has('project:update') ? <Link to={'/proyectos/' + projectId}>Editar obra</Link> : null}
       {grants.has('contract.payment_schedule:read') ? <Link to="/finanzas/libro-contractual">Contratos y pagos</Link> : null}
     </div>
-    {p.status !== 'ACTIVE' ? <p className="nx-field__hint">Para registrar gastos, el proyecto debe estar activo.</p> : null}
     {grants.has('treasury.general_expense:create') && !needsAccounts ? <p role="alert">Tu usuario necesita acceso de lectura a las cuentas pagadoras y al catálogo de cuentas para registrar gastos.</p> : null}
     {canActivate ? <Card title="Preparar el proyecto para operar"><p>El proyecto está {lifecycle.data?.currentStatusLabel.toLowerCase()}. Puedes activarlo sin configurar contratos ni fases WBS.</p><Button loading={activate.isPending} onClick={() => activate.mutate()}>Activar proyecto</Button>{activate.error ? <p role="alert">{activate.error.message}</p> : null}</Card> : null}
     <section className="nx-home__grid nx-work-summary" aria-label="Resumen de gastos de la obra">
