@@ -451,6 +451,87 @@ def _kv_table(rows: list[tuple[str, str]], styles: dict[str, ParagraphStyle]) ->
     return table
 
 
+def _direct_payment_receipt(document, issuance, details: dict, verify_url: str, styles: dict) -> list:
+    """Compact letter receipt based on S4P's December 2026 approved layout.
+
+    Noncontractual payments deliberately omit invented contract totals and
+    balances. The immutable issuance is authoritative for receipt fields.
+    """
+    navy = colors.HexColor("#17364a")
+    green = colors.HexColor("#2b6654")
+    pale = colors.HexColor("#f1f3f5")
+    line = colors.HexColor("#b6c2ca")
+    right = ParagraphStyle("s4p-right", parent=styles["value"], alignment=2)
+    amount_style = ParagraphStyle("s4p-amount", parent=styles["amount"], alignment=2, textColor=navy)
+    green_style = ParagraphStyle("s4p-paid", parent=styles["total"], alignment=2, textColor=green)
+    white = ParagraphStyle("s4p-white", parent=styles["label"], textColor=colors.white)
+    methods = {"CASH": "Efectivo", "TRANSFER": "Transferencia", "DEPOSIT": "Depósito",
+               "CHECK": "Cheque", "CARD": "Tarjeta", "OTHER": "Otro"}
+    operation = {"DIRECT": "Compra / pago directo", "PARTIAL": "Pago parcial", "FINAL": "Liquidación"}.get(details.get("operationType"), "Pago")
+    method = methods.get(issuance.payment_method_snapshot, issuance.payment_method_snapshot)
+    reference = issuance.bank_transaction_reference_snapshot or "—"
+    paid_date = document.effective_date
+    money = format_money(issuance.amount_snapshot, issuance.currency_code_snapshot)
+    def para(value, style="body"):
+        return _plain_paragraph(value, styles[style])
+    def panel(rows, widths, shade=None):
+        table = Table(rows, colWidths=[w * cm for w in widths])
+        commands = [("BOX", (0, 0), (-1, -1), 0.7, line), ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                    ("TOPPADDING", (0, 0), (-1, -1), 7), ("BOTTOMPADDING", (0, 0), (-1, -1), 7)]
+        if shade:
+            commands.append(("BACKGROUND", (0, 0), (-1, -1), shade))
+        table.setStyle(TableStyle(commands))
+        return table
+    top = Table([[[para("S4P", "brand"), para("GESTIÓN EMPRESARIAL", "label")],
+                  [_plain_paragraph("COMPROBANTE DE PAGOS", right),
+                   _plain_paragraph(issuance.document_number, right),
+                   _plain_paragraph("Emisión: " + issuance.issued_on.strftime("%d/%m/%Y"), right)]]],
+                colWidths=[7 * cm, 9.5 * cm])
+    top.setStyle(TableStyle([("LINEABOVE", (0, 0), (-1, 0), 4, navy),
+                             ("LINEBELOW", (0, 0), (-1, 0), 1, navy),
+                             ("VALIGN", (0, 0), (-1, -1), "TOP"), ("TOPPADDING", (0, 0), (-1, -1), 10),
+                             ("BOTTOMPADDING", (0, 0), (-1, -1), 10)]))
+    result = [top, Spacer(1, 10)]
+    if document.status == "REVERSED" or issuance.status == "VOIDED":
+        result.append(para("COMPROBANTE ANULADO / REVERSADO", "value"))
+    result.extend([panel([[[para("BENEFICIARIO", "label"), para(issuance.beneficiary_name_snapshot, "value"),
+                            para(details.get("activity") or "—", "small")],
+                           [para("ORDENANTE", "label"), para(issuance.payer_name_snapshot, "value"),
+                            para(issuance.company_name_snapshot, "small"),
+                            para("Cuenta origen: " + (issuance.bank_account_mask_snapshot or issuance.bank_name_snapshot or "—"), "small")]]],
+                         [9.4, 7.1], pale), Spacer(1, 12)])
+    result.append(panel([[[para(operation.upper() + " · " + paid_date.strftime("%m/%Y"), "section"),
+                           para("Fecha de pago: " + paid_date.strftime("%d/%m/%Y")),
+                           para(method + " · " + reference), para("Proyecto: " + (issuance.project_name_snapshot or "General"))],
+                          _plain_paragraph(money, amount_style)]], [10, 6.5]))
+    result.extend([Spacer(1, 12), para("RELACIÓN DE PAGOS", "section")])
+    rows = [[_plain_paragraph(x, white) for x in ("N.º", "FECHA", "CONCEPTO / MEDIO", "REFERENCIA", "IMPORTE")],
+            [para("01"), para(paid_date.strftime("%d/%m/%y")), para((document.description or operation) + " · " + method),
+             para(reference), _plain_paragraph(money, right)]]
+    table = Table(rows, colWidths=[1, 2.3, 6.3, 3.4, 3.5])
+    table.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), navy), ("BACKGROUND", (0, 1), (-1, 1), pale),
+                                ("GRID", (0, 0), (-1, -1), .35, line), ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                                ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5)]))
+    result.extend([table, Spacer(1, 9)])
+    summary = panel([[[para("DISTRIBUCIÓN DEL PAGO", "label"), para(method + ": " + money),
+                      para("CONTROL DOCUMENTAL", "label"), para("Código: " + issuance.verification_code, "small"),
+                      _qr_flowable(verify_url, size=1.8 * cm)],
+                     [para("TOTAL ABONADO EN ESTE COMPROBANTE", "label"), _plain_paragraph(money, green_style),
+                      para("Sin saldo contractual asociado", "small")]]], [8, 8.5])
+    result.extend([summary, Spacer(1, 10)])
+    if issuance.payment_observations_snapshot:
+        result.append(para("Observaciones: " + issuance.payment_observations_snapshot))
+    result.extend([para("____________________________________", "small"), para(issuance.payer_name_snapshot + " · Ordenante", "small"),
+                   Spacer(1, 14), para("ACUSE DE RECEPCIÓN DOCUMENTAL", "section"),
+                   para(issuance.beneficiary_name_snapshot, "value"),
+                   para("Acuso recibo del comprobante del pago de fecha " + paid_date.strftime("%d/%m/%Y") + "."),
+                   Spacer(1, 17)])
+    signature = Table([[para("____________________________"), para("____________________________")],
+                       [para("Firma del beneficiario", "small"), para("Fecha de recepción", "small")]], colWidths=[8.25 * cm, 8.25 * cm])
+    result.append(signature)
+    return result
+
+
 def generate_voucher_pdf(
     db: Session,
     *,
@@ -482,6 +563,7 @@ def generate_voucher_pdf(
     styles = _styles()
 
     lines = list(db.query(JournalLine).filter(JournalLine.accounting_document_id == document.id))
+    payment_details = next((line.extra_dimensions['s4pPayment'] for line in lines if line.extra_dimensions and line.extra_dimensions.get('s4pPayment')), None)
     account_ids = {line.account_id for line in lines}
     accounts: dict[uuid.UUID, Account] = {}
     if account_ids:
@@ -531,7 +613,7 @@ def generate_voucher_pdf(
         bank_name=bank_label,
         bank_account_mask=_mask_reference(bank_reference),
         bank_transaction_reference=(contract_ctx or {}).get("bank_transaction_reference") or transaction_reference,
-        payment_observations=(contract_ctx or {}).get("observations"),
+        payment_observations=(contract_ctx or {}).get("observations") or (payment_details or {}).get("observations"),
         amount=_q_amount(total),
         currency_code=currency,
         contract_number=(contract_ctx or {}).get("contract_number"),
@@ -817,6 +899,8 @@ def generate_voucher_pdf(
         story.extend([Spacer(1, 4), _plain_paragraph(issuance.company_footer_snapshot, styles["small"])])
 
     receipt_story = story
+    if payment_details and not contract_ctx:
+        receipt_story = _direct_payment_receipt(document, issuance, payment_details, verify_url, styles)
     story = list(accounting_flow)
     full_image = _evidence_image(evidence, max_width=17 * cm, max_height=20 * cm) if evidence is not None else None
     if full_image is not None:
