@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -850,6 +850,7 @@ function GeneralExpenseModal({
 }) {
   const queryClient = useQueryClient()
   const { activeCompany } = useActiveCompany()
+  const submissionRef = useRef<{ payload: string; key: string } | null>(null)
   const [scope, setScope] = useState<'GENERAL' | 'PROJECT'>(initialProject ? 'PROJECT' : 'GENERAL')
   const [projectId, setProjectId] = useState(initialProject?.id ?? '')
   const [treasuryAccountId, setTreasuryAccountId] = useState(treasuryAccounts[0]?.id ?? '')
@@ -916,8 +917,8 @@ function GeneralExpenseModal({
         className="nx-treasury__form"
         onSubmit={(event) => {
           event.preventDefault()
-          mutation.mutate({
-            payload: {
+          if (mutation.isPending) return
+          const payload: CreateGeneralExpensePayload = {
               companyId,
               treasuryAccountId,
               expenseAccountId,
@@ -934,9 +935,10 @@ function GeneralExpenseModal({
                     contractualConflictReason: contractGuardReason.trim(),
                   }
                 : {}),
-            },
-            idempotencyKey: crypto.randomUUID(),
-          })
+          }
+          const serialized = JSON.stringify(payload)
+          if (submissionRef.current?.payload !== serialized) submissionRef.current = { payload: serialized, key: crypto.randomUUID() }
+          mutation.mutate({ payload, idempotencyKey: submissionRef.current.key })
         }}
       >
         {(initialProject || directDestination) ? (
@@ -1004,7 +1006,7 @@ function GeneralExpenseModal({
         >
           <option value="combustible">Combustible / gasolina</option>
           <option value="alimentacion">Alimentación / comida</option>
-          <option value="materiales">Materiales / compras menores</option>
+          <option value="materiales">Materiales / compras generales</option>
           <option value="mano_de_obra">Mano de obra</option>
           <option value="honorarios">Honorarios / servicios personales</option>
           <option value="transporte">Transporte</option>
@@ -1069,7 +1071,11 @@ function GeneralExpenseModal({
           </div>
         ) : null}
         {mutation.isError && !contractGuardMessage ? (
-          <p className="nx-field__error">{(mutation.error as Error).message}</p>
+          mutation.error instanceof ApiError && mutation.error.status === 428 ? <div role="alert" className="nx-field">
+            <p className="nx-field__error">Autoriza la operación para registrar el gasto. Tus datos siguen en este formulario.</p>
+            <Button type="button" variant="secondary" onClick={() => window.dispatchEvent(new CustomEvent('nexora:edit-access-required'))}>Desbloquear edición</Button>
+            <p className="nx-field__hint">Después de desbloquear, vuelve a pulsar Registrar salida.</p>
+          </div> : <p role="alert" className="nx-field__error">{(mutation.error as Error).message}</p>
         ) : null}
         <Button
           type="submit"
