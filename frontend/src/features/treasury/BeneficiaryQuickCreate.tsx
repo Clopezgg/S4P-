@@ -77,7 +77,7 @@ export function BeneficiaryQuickCreate({
 
   return (
     <>
-      <Button variant="ghost" onClick={() => setOpen(true)}>
+      <Button type="button" variant="ghost" onClick={() => setOpen(true)}>
         + Crear beneficiario
       </Button>
       {open ? (
@@ -86,6 +86,7 @@ export function BeneficiaryQuickCreate({
             className="nx-treasury__form"
             onSubmit={(event) => {
               event.preventDefault()
+              event.stopPropagation()
               create.mutate()
             }}
           >
