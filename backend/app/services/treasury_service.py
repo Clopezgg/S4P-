@@ -336,7 +336,7 @@ def register_general_expense(
             "Para registrar un gasto que coincide con una obligación contractual "
             "se requiere un motivo."
         )
-    treasury_account = db.get(TreasuryAccount, treasury_account_id)
+    treasury_account = db.scalar(select(TreasuryAccount).where(TreasuryAccount.id == treasury_account_id).with_for_update())
     if treasury_account is None:
         raise ValueError(f"TreasuryAccount {treasury_account_id} no existe")
     if treasury_account.company_id != company_id:
@@ -366,8 +366,12 @@ def register_general_expense(
         if method in ('TRANSFER', 'DEPOSIT', 'CHECK', 'CARD'):
             if treasury_account.kind != 'BANK':
                 raise InvalidFinancialReferenceError('Selecciona una cuenta bancaria para este método de pago.')
-            if not (payment_details.get('reference') or '').strip():
+            reference = (payment_details.get('reference') or '').strip()
+            if not reference:
                 raise InvalidFinancialReferenceError('La referencia de pago es obligatoria.')
+            duplicate = db.scalar(select(GeneralExpense.id).join(AccountingDocument, AccountingDocument.id == GeneralExpense.accounting_document_id).join(JournalLine, JournalLine.accounting_document_id == AccountingDocument.id).where(GeneralExpense.company_id == company_id, GeneralExpense.treasury_account_id == treasury_account_id, AccountingDocument.status == 'POSTED', JournalLine.account_id == GeneralExpense.expense_account_id, func.lower(func.trim(JournalLine.extra_dimensions['s4pPayment']['reference'].astext)) == reference.lower()).limit(1))
+            if duplicate is not None:
+                raise InvalidFinancialReferenceError('La referencia ya está registrada en esta cuenta pagadora. Consulta el movimiento antes de repetir el pago.')
 
     document = posting_service.post_manual(
         db,
