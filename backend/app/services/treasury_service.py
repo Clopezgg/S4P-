@@ -15,6 +15,7 @@ from app.models.accounting import (
     AccountingDocument,
     JournalLine,
 )
+from app.models.audit import AuditLog
 from app.models.chart_of_accounts import Account
 from app.models.treasury import (
     BankStatement,
@@ -273,6 +274,33 @@ def register_remittance(
         db.flush()
     db.refresh(remittance)
     return remittance
+
+
+def historical_payment_details(db: Session, document: AccountingDocument) -> dict | None:
+    """Append-only supplemental evidence; the original journal is never edited."""
+    row = db.scalar(select(AuditLog).where(
+        AuditLog.company_id == document.company_id,
+        AuditLog.entity_id == document.id,
+        AuditLog.entity_type == "accounting_document",
+        AuditLog.action == "treasury.payment_details.complete",
+    ).order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).limit(1))
+    return (row.after or {}).get("paymentDetails") if row is not None else None
+
+
+def recorded_payment_details(db: Session, document: AccountingDocument) -> dict | None:
+    expense = db.scalar(select(GeneralExpense).where(
+        GeneralExpense.company_id == document.company_id,
+        GeneralExpense.accounting_document_id == document.id,
+    ))
+    if expense is None:
+        return None
+    line = db.scalar(select(JournalLine).where(
+        JournalLine.accounting_document_id == document.id,
+        JournalLine.account_id == expense.expense_account_id,
+        JournalLine.debit_amount > 0,
+    ).limit(1))
+    original = (line.extra_dimensions or {}).get("s4pPayment") if line is not None else None
+    return original or historical_payment_details(db, document)
 
 
 def register_general_expense(
