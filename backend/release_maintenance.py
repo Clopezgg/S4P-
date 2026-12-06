@@ -144,7 +144,8 @@ def fingerprint(connection, *, names=None):
         digest.update(name.encode() + b"\0")
         expression = "to_jsonb(t)"
         nullable_addition = {"voucher_issuances": "contract_context_snapshot",
-                             "projects": "parent_project_id", "remittances": "attributed_project_id"}.get(name)
+                             "projects": "parent_project_id", "remittances": "attributed_project_id",
+                             "obligation_settlements": "accounting_document_id"}.get(name)
         if nullable_addition:
             # Adding an absent nullable column does not change business rows.
             # Non-null historical snapshots remain included in the digest.
@@ -486,9 +487,59 @@ def aiven_preflight():
     return "verified"
 
 
+def upgrade_recovered_aiven():
+    """Advance the recovered DB atomically after a full rollback rehearsal."""
+    approved = os.environ.get("S4P_APPROVED_MAIN_SHA", "")
+    if not approved or approved != os.environ.get("RENDER_GIT_COMMIT"):
+        raise RuntimeError("UnexpectedReleaseCommit")
+    from scripts.pg16_to_aiven_pg17 import recovery_target_environment
+
+    recovery_target_environment()
+    url = make_url(os.environ["S4P_AIVEN_RECOVERY_DATABASE_URL"])
+    url = url.set(drivername="postgresql+psycopg").update_query_dict({
+        "sslmode": "verify-full", "sslrootcert": os.environ["S4P_AIVEN_CA_FILE"],
+    })
+    engine = create_engine(url, pool_pre_ping=True)
+    try:
+        for apply in (False, True):
+            with engine.connect() as connection:
+                with connection.begin() as transaction:
+                    connection.execute(text("SELECT pg_advisory_xact_lock(697834821)"))
+                    if connection.scalar(text("SELECT current_database()")) != "s4p_recovery":
+                        raise RuntimeError("UnexpectedRecoveryDatabase")
+                    if connection.scalar(text("SELECT version_num FROM alembic_version")) != "2b8f01ace394":
+                        raise RuntimeError("UnexpectedRecoveryRevision")
+                    names = business_tables(connection)
+                    for name in names:
+                        quoted = connection.dialect.identifier_preparer.quote_identifier(name)
+                        connection.execute(text(f"LOCK TABLE public.{quoted} IN SHARE ROW EXCLUSIVE MODE"))
+                    before = fingerprint(connection, names=names)
+                    integrity(connection)
+                    cfg = migration_config(connection)
+                    head = ScriptDirectory.from_config(cfg).get_current_head()
+                    if head != "74dd297eac13":
+                        raise RuntimeError("UnexpectedMigrationHead")
+                    command.upgrade(cfg, head)
+                    if connection.scalar(text("SELECT version_num FROM alembic_version")) != head:
+                        raise RuntimeError("MigrationHeadMismatch")
+                    if fingerprint(connection, names=names) != before:
+                        raise RuntimeError("MigrationChangedExistingRows")
+                    integrity(connection)
+                    if not apply:
+                        transaction.rollback()
+            publish(stage="aiven_upgrade_applied" if apply else "aiven_upgrade_rehearsed",
+                    migrationHead=head, rowIntegrityVerified=True)
+    finally:
+        engine.dispose()
+    publish(status="complete", stage="aiven_upgrade_verified")
+
+
 def recover():
     operation = os.environ.get("S4P_RELEASE_OPERATION", "preflight")
     publish(stage="checking_release_mode")
+    if operation == "aiven-upgrade":
+        upgrade_recovered_aiven()
+        return
     if operation in {"offsite", "offsite-copy"}:
         verify_backup(operation)
         return
