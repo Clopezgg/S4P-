@@ -36,12 +36,19 @@ def db_environment(url, *, target=False):
             raise RuntimeError("Target database name must match s4p_restore_[a-z0-9_]+")
     opts = parse_qs(parsed.query)
     sslmode = opts.get("sslmode", ["require" if parsed.hostname not in ("localhost", "127.0.0.1") else "disable"])[0]
-    if parsed.hostname not in ("localhost", "127.0.0.1") and sslmode != "require":
-        raise RuntimeError("Remote backup requires PostgreSQL TLS (sslmode=require)")
+    if parsed.hostname not in ("localhost", "127.0.0.1") and sslmode not in ("require", "verify-ca", "verify-full"):
+        raise RuntimeError("Remote backup requires PostgreSQL TLS")
+    root_cert = opts.get("sslrootcert", [None])[0]
+    if sslmode in ("verify-ca", "verify-full") and not root_cert:
+        raise RuntimeError("Verified TLS backup requires sslrootcert")
     env = os.environ.copy()
     env.update(PGHOST=parsed.hostname, PGPORT=str(parsed.port or 5432),
                PGUSER=unquote(parsed.username), PGPASSWORD=unquote(parsed.password),
                PGDATABASE=unquote(parsed.path.lstrip("/")), PGSSLMODE=sslmode)
+    if root_cert:
+        env["PGSSLROOTCERT"] = root_cert
+    else:
+        env.pop("PGSSLROOTCERT", None)
     return env, (parsed.hostname, parsed.port or 5432, unquote(parsed.path.lstrip("/")))
 
 
