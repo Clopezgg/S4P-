@@ -57,10 +57,10 @@ export function EditAccessControl() {
         {unlocked ? 'Edición habilitada' : 'Edición protegida'}
       </button>
 
-      <Modal open={open} title="Desbloquear edición" onClose={() => setOpen(false)}>
+      <Modal open={open} title="Desbloquear edición" priority onClose={() => setOpen(false)}>
         <form className="nx-edit-access__form" onSubmit={unlock}>
           <p>
-            Para modificar o eliminar información ya guardada, ingresa el token de seguridad.
+            Para autorizar operaciones financieras protegidas o cambios de información, ingresa el token de seguridad. Los datos del formulario se conservan.
             El desbloqueo es temporal y no sustituye tus permisos de usuario.
           </p>
           <Input
