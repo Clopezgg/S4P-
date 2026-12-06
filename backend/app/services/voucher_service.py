@@ -248,7 +248,55 @@ def _resolve_contract_context(db: Session, document: AccountingDocument) -> dict
         db, schedule_id=schedule.id, period_year=cutoff_year, period_month=cutoff_month
     )
     summary = contract_payment_service.contract_summary(db, schedule_id=schedule.id)
-    paid_before = summary.paid_accumulated - _q_amount(payment.amount)
+    from app.models.treasury import GeneralExpense
+
+    current_key = (document.effective_date, payment.created_at, str(payment.id))
+    rows = db.execute(
+        select(ContractPaymentAllocation, ContractPaymentInstallment, SupplierPayment, GeneralExpense)
+        .join(ContractPaymentInstallment, ContractPaymentInstallment.id == ContractPaymentAllocation.installment_id)
+        .outerjoin(SupplierPayment, SupplierPayment.id == ContractPaymentAllocation.supplier_payment_id)
+        .outerjoin(GeneralExpense, GeneralExpense.id == ContractPaymentAllocation.general_expense_id)
+        .where(ContractPaymentInstallment.schedule_id == schedule.id,
+               ContractPaymentAllocation.reversed_at.is_(None))
+    ).all()
+    payments = {}
+    for allocation, item, supplier_payment, general_expense in rows:
+        pay = supplier_payment or general_expense
+        if pay is None:
+            continue
+        source_doc = db.get(AccountingDocument, pay.accounting_document_id)
+        if source_doc is None or source_doc.company_id != document.company_id or source_doc.status != "POSTED":
+            continue
+        key = (source_doc.effective_date, pay.created_at, str(pay.id))
+        if key > current_key:
+            continue
+        if key not in payments:
+            details = treasury_service.recorded_payment_details(db, source_doc) or {}
+            payments[key] = {
+                "date": source_doc.effective_date.isoformat(),
+                "method": supplier_payment.payment_method if supplier_payment is not None else details.get("paymentMethod"),
+                "reference": supplier_payment.bank_transaction_reference if supplier_payment is not None else details.get("reference"),
+                "periods": [],
+                "kinds": [],
+                "amount": Decimal("0.00"),
+                "current": pay.id == payment.id,
+            }
+        record = payments[key]
+        label = contract_payment_service.period_label(item.period_year, item.period_month)
+        if label not in record["periods"]:
+            record["periods"].append(label)
+        if item.installment_kind not in record["kinds"]:
+            record["kinds"].append(item.installment_kind)
+        record["amount"] += _q_amount(allocation.amount_applied)
+    actual_history = [payments[key] for key in sorted(payments)]
+    cumulative = sum((row["amount"] for row in actual_history), Decimal("0.00"))
+    current_applied = sum((row["amount"] for row in actual_history if row["current"]), Decimal("0.00"))
+    if current_applied <= 0:
+        return None
+    summary = SimpleNamespace(contract_value=summary.contract_value,
+                              paid_accumulated=cumulative,
+                              contract_balance=summary.contract_value - cumulative)
+    paid_before = cumulative - current_applied
     from app.models.supplier import SUPPLIER_CONTRACT_CATEGORY_LABELS_ES
 
     return {
@@ -263,7 +311,8 @@ def _resolve_contract_context(db: Session, document: AccountingDocument) -> dict
         "history": history,
         "summary": summary,
         "paid_before": paid_before if paid_before > 0 else Decimal("0.00"),
-        "payment_amount": _q_amount(payment.amount),
+        "payment_amount": current_applied,
+        "actual_payments": actual_history,
         "currency": schedule.currency_code if schedule else document.currency_code,
         "observations": payment.payment_observations,
         "bank_transaction_reference": payment.bank_transaction_reference,
@@ -290,6 +339,8 @@ def _freeze_contract_context(context: dict | None) -> dict | None:
                               period_label=row.period_label, scheduled_amount=str(row.scheduled_amount),
                               paid=str(row.paid), remaining=str(row.remaining), status=row.status)
                          for row in context["history"]]
+    if "actual_payments" in context:
+        result["actual_payments"] = [{**row, "amount": str(row["amount"])} for row in context["actual_payments"]]
     result["summary"] = {key: str(getattr(context["summary"], key))
                          for key in ("contract_value", "paid_accumulated", "contract_balance")}
     return result
@@ -305,6 +356,8 @@ def _issued_contract_context(issuance) -> dict | None:
         result["paid_before"] = Decimal(snapshot["paid_before"])
         result["payment_amount"] = Decimal(snapshot["payment_amount"])
         result["summary"] = SimpleNamespace(**{key: Decimal(value) for key, value in snapshot["summary"].items()})
+        if "actual_payments" in result:
+            result["actual_payments"] = [{**row, "amount": Decimal(row["amount"])} for row in result["actual_payments"]]
         result["history"] = [SimpleNamespace(**{**row, **{key: Decimal(row[key])
                               for key in ("scheduled_amount", "paid", "remaining")}})
                              for row in snapshot["history"]]
