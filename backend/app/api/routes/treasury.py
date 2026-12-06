@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user_id, get_db
 from app.api.deps_correlation import get_correlation_id
 from app.domain.errors import InvalidFinancialReferenceError, VoucherNotOutflowError
-from app.models.accounting import AccountingDocument
+from app.models.accounting import AccountingDocument, JournalLine
 from app.models.company import Company
 from app.models.crm import Customer
 from app.models.evidence import Evidence
@@ -283,6 +283,18 @@ def create_general_expense(
             )
             if outcome.is_replay:
                 return GeneralExpenseResponse.model_validate(outcome.record.result)
+        payment = None
+        if payload.payment_details is not None:
+            details = payload.payment_details
+            payment = details.model_dump(mode='json', by_alias=True)
+            if details.beneficiary_type in ('SUPPLIER', 'WORKER', 'CUSTOMER'):
+                if details.beneficiary_id is None:
+                    raise HTTPException(422, 'Selecciona el beneficiario registrado.')
+                payment['beneficiaryName'] = _resolve_beneficiary_name(db, company_id=payload.company_id, beneficiary_type=details.beneficiary_type, beneficiary_id=details.beneficiary_id)
+            elif details.beneficiary_id is not None:
+                raise HTTPException(422, 'El beneficiario ocasional no admite un identificador de catálogo.')
+            if not payment['beneficiaryName'].strip():
+                raise HTTPException(422, 'Indica a quién se pagó.')
         expense = treasury_service.register_general_expense(
             db,
             company_id=payload.company_id,
@@ -297,6 +309,7 @@ def create_general_expense(
             description=payload.description,
             acknowledge_contractual_conflict=payload.acknowledge_contractual_conflict,
             contractual_conflict_reason=payload.contractual_conflict_reason,
+            payment_details=payment,
             commit=False,
         )
         audit_service.record(
@@ -310,6 +323,7 @@ def create_general_expense(
             after={
                 "amount": str(expense.amount),
                 "category": expense.category,
+                "paymentDetails": payment,
                 "scope": payload.scope,
                 "projectId": str(payload.project_id) if payload.project_id else None,
                 "contractualConflictOverrideReason": (
@@ -978,6 +992,16 @@ def download_voucher(
     # Beneficiario: preferimos el registro real (Supplier/Worker/Customer);
     # el texto libre `beneficiary` solo se usa como fallback.
     issued = db.scalar(select(VoucherIssuance).where(VoucherIssuance.accounting_document_id == document.id))
+    payment = next((line.extra_dimensions['s4pPayment'] for line in db.scalars(select(JournalLine).where(JournalLine.accounting_document_id == document.id)) if line.extra_dimensions and line.extra_dimensions.get('s4pPayment')), None)
+    if payment:
+        beneficiary = payment['beneficiaryName']
+        payment_method = payment['paymentMethod']
+        beneficiary_type = None
+        beneficiary_id = None
+        from app.models.treasury import GeneralExpense
+        expense = db.scalar(select(GeneralExpense).where(GeneralExpense.accounting_document_id == document.id))
+        if expense is not None:
+            treasury_account_id = expense.treasury_account_id
     if issued and not (beneficiary_type or beneficiary_id or beneficiary or payment_method):
         payment_method = issued.payment_method_snapshot
         resolved_beneficiary = issued.beneficiary_name_snapshot
@@ -1053,6 +1077,7 @@ def download_voucher(
             payment_method=payment_method,
             bank_label=bank_label,
             bank_reference=bank_reference,
+            transaction_reference=payment.get('reference') if payment else None,
         )
     except ValueError as error:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
