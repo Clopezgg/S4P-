@@ -106,8 +106,10 @@ describe('ProjectsPage', () => {
 
     render(renderApp('/proyectos'))
 
-    expect(await screen.findByText('Torre Nexora II')).toBeInTheDocument()
-    const row = screen.getByText('Torre Nexora II').closest('tr') as HTMLElement
+    const row = await screen.findByRole('row', { name: /Torre Nexora II/i })
+    expect(within(row).getByText('Torre Nexora II')).toBeInTheDocument()
+    const picker = screen.getByRole('combobox', { name: 'Proyecto seleccionado' })
+    expect(within(picker).getByRole('option', { name: 'Torre Nexora II', exact: true })).toHaveValue('p1')
     expect(within(row).getByText('Planificación')).toBeInTheDocument()
   })
 
