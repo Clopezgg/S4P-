@@ -76,6 +76,10 @@ class ExpensePaymentDetails(CamelModel):
     observations: str | None = Field(default=None, max_length=500)
 
 
+class HistoricalPaymentDetailsRequest(ExpensePaymentDetails):
+    reason: str = Field(min_length=10, max_length=500)
+
+
 class GeneralExpenseCreateRequest(CamelModel):
     company_id: uuid.UUID
     treasury_account_id: uuid.UUID
