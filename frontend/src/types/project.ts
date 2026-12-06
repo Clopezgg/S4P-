@@ -74,7 +74,7 @@ export interface ProjectSpending {
   filteredExpenseCount: number
   filteredTotalExpenses: string
   projects: { id: string; name: string; parentProjectId: string | null; totalExpenses: string }[]
-  expenses: { id: string; projectId: string; documentNumber: string; documentTypeCode: string; effectiveDate: string; description: string | null; amount: string; status: string }[]
+  expenses: { id: string; projectId: string; documentNumber: string; documentTypeCode: string; effectiveDate: string; description: string | null; amount: string; status: string; beneficiaryName?: string | null; paymentMethod?: string | null; paymentReference?: string | null; operationType?: string | null }[]
 }
 
 export interface ProjectFinancialSummary {
