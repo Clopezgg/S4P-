@@ -96,17 +96,17 @@ export function Topbar({ onOpenNav }: TopbarProps) {
           )}
         </div>
         <div className="nx-topbar__context">
-          <span className="nx-topbar__context-label">Proyecto activo</span>
+          <span className="nx-topbar__context-label">Vista</span>
           <Select
             aria-label="Proyecto seleccionado"
             value={context.activeProjectId ?? ''}
             disabled={contextLoading || projectsQuery.isLoading || !activeCompanyId}
             onChange={(event) => setActiveProject(event.target.value || null)}
           >
-            <option value="">Vista empresa · sin proyecto</option>
+            <option value="">Consolidados</option>
             {projects.map((project) => (
               <option key={project.id} value={project.id}>
-                {project.parentProjectId ? `${projects.find(parent => parent.id === project.parentProjectId)?.name ?? 'Trabajo'} / ` : ''}{project.code ? `${project.code} · ` : ''}{project.name}
+                {project.name}
               </option>
             ))}
           </Select>
