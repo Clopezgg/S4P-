@@ -371,6 +371,10 @@ class ProjectExpenseRow(CamelModel):
     description: str | None
     amount: Decimal
     status: str
+    beneficiary_name: str | None = None
+    payment_method: str | None = None
+    payment_reference: str | None = None
+    operation_type: str | None = None
 
 
 class ProjectSpendingResponse(CamelModel):
