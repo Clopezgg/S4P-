@@ -303,6 +303,61 @@ def recorded_payment_details(db: Session, document: AccountingDocument) -> dict 
     return original or historical_payment_details(db, document)
 
 
+def validate_payment_method(
+    db: Session, account: TreasuryAccount, details: dict,
+    *, exclude_document_id: uuid.UUID | None = None,
+) -> None:
+    """Validate the actual paying account and reject reused bank references."""
+    method = details["paymentMethod"]
+    if method == "CASH" and account.kind != "CASH":
+        raise InvalidFinancialReferenceError("El efectivo requiere una cuenta de caja.")
+    if method not in ("TRANSFER", "DEPOSIT", "CHECK", "CARD"):
+        return
+    if account.kind != "BANK":
+        raise InvalidFinancialReferenceError("Selecciona una cuenta bancaria para este método de pago.")
+    reference = (details.get("reference") or "").strip()
+    if not reference:
+        raise InvalidFinancialReferenceError("La referencia de pago es obligatoria.")
+    criteria = [
+        GeneralExpense.company_id == account.company_id,
+        GeneralExpense.treasury_account_id == account.id,
+        AccountingDocument.status == "POSTED",
+    ]
+    if exclude_document_id is not None:
+        criteria.append(AccountingDocument.id != exclude_document_id)
+    base = select(GeneralExpense.id).join(
+        AccountingDocument, AccountingDocument.id == GeneralExpense.accounting_document_id
+    ).where(*criteria)
+    original = base.join(
+        JournalLine, JournalLine.accounting_document_id == AccountingDocument.id
+    ).where(
+        JournalLine.account_id == GeneralExpense.expense_account_id,
+        func.lower(func.trim(JournalLine.extra_dimensions["s4pPayment"]["reference"].astext)) == reference.lower(),
+    ).limit(1)
+    historical = base.join(
+        AuditLog, AuditLog.entity_id == AccountingDocument.id
+    ).where(
+        AuditLog.company_id == account.company_id,
+        AuditLog.entity_type == "accounting_document",
+        AuditLog.action == "treasury.payment_details.complete",
+        func.lower(func.trim(AuditLog.after["paymentDetails"]["reference"].astext)) == reference.lower(),
+    ).limit(1)
+    from app.models.ap import SupplierPayment
+    supplier = select(SupplierPayment.id).join(
+        AccountingDocument, AccountingDocument.id == SupplierPayment.accounting_document_id
+    ).where(
+        AccountingDocument.company_id == account.company_id,
+        SupplierPayment.treasury_account_id == account.id,
+        AccountingDocument.status == "POSTED",
+        SupplierPayment.reversed_at.is_(None),
+        func.lower(func.trim(SupplierPayment.bank_transaction_reference)) == reference.lower(),
+    ).limit(1)
+    if any(db.scalar(query) is not None for query in (original, historical, supplier)):
+        raise InvalidFinancialReferenceError(
+            "La referencia ya está registrada en esta cuenta pagadora. Consulta el movimiento antes de repetir el pago."
+        )
+
+
 def register_general_expense(
     db: Session,
     *,
@@ -388,18 +443,7 @@ def register_general_expense(
         )
 
     if payment_details:
-        method = payment_details['paymentMethod']
-        if method == 'CASH' and treasury_account.kind != 'CASH':
-            raise InvalidFinancialReferenceError('El efectivo requiere una cuenta de caja.')
-        if method in ('TRANSFER', 'DEPOSIT', 'CHECK', 'CARD'):
-            if treasury_account.kind != 'BANK':
-                raise InvalidFinancialReferenceError('Selecciona una cuenta bancaria para este método de pago.')
-            reference = (payment_details.get('reference') or '').strip()
-            if not reference:
-                raise InvalidFinancialReferenceError('La referencia de pago es obligatoria.')
-            duplicate = db.scalar(select(GeneralExpense.id).join(AccountingDocument, AccountingDocument.id == GeneralExpense.accounting_document_id).join(JournalLine, JournalLine.accounting_document_id == AccountingDocument.id).where(GeneralExpense.company_id == company_id, GeneralExpense.treasury_account_id == treasury_account_id, AccountingDocument.status == 'POSTED', JournalLine.account_id == GeneralExpense.expense_account_id, func.lower(func.trim(JournalLine.extra_dimensions['s4pPayment']['reference'].astext)) == reference.lower()).limit(1))
-            if duplicate is not None:
-                raise InvalidFinancialReferenceError('La referencia ya está registrada en esta cuenta pagadora. Consulta el movimiento antes de repetir el pago.')
+        validate_payment_method(db, treasury_account, payment_details)
 
     document = posting_service.post_manual(
         db,
