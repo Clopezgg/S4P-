@@ -1,6 +1,6 @@
 import { lazy, Suspense } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { dashboardService } from '../../services/dashboardService'
 import { formatMoney } from '../../utils/currency'
 import { ApiError } from '../../services/httpClient'
@@ -12,8 +12,9 @@ import { MiTrabajoHoy } from './MiTrabajoHoy'
 import { HomeForecastCard } from './HomeForecastCard'
 import { HomeBankAccountsCard } from './HomeBankAccountsCard'
 import { HomeCommitmentsCard } from './HomeCommitmentsCard'
-import { Card, EmptyState, ErrorState, Icon, LoadingState, StatCard } from '../../design-system'
+import { Button, Card, EmptyState, ErrorState, Icon, LoadingState, StatCard } from '../../design-system'
 import { ProjectWorkHome } from './ProjectWorkHome'
+import { ProjectTreasuryEntry } from '../treasury/TreasuryPage'
 import './HomePage.css'
 
 const FinancialCharts = lazy(() => import('./FinancialCharts'))
@@ -23,6 +24,14 @@ export function HomePage() {
   const { activeCompany, activeCompanyId } = useActiveCompany()
   const { context } = useActiveContext()
   const config = resolveHomeConfig(user?.roles ?? [])
+  const [search, setSearch] = useSearchParams()
+  const grants = new Set(user?.permissions ?? [])
+  const accountsAllowed = grants.has('treasury.account:read') && grants.has('accounting.account:read')
+  const canExpense = accountsAllowed && grants.has('treasury.general_expense:create')
+  const canRemittance = accountsAllowed && grants.has('treasury.remittance:create')
+  const entry = search.get('entry')
+  const openEntry = (kind: 'expense' | 'remittance') => { const next = new URLSearchParams(search); next.set('entry', kind); next.delete('project'); setSearch(next) }
+  const closeEntry = () => { const next = new URLSearchParams(search); next.delete('entry'); next.delete('project'); setSearch(next, { replace: true }) }
 
   const companySummaryQuery = useQuery({
     queryKey: ['dashboard', 'summary', activeCompanyId],
@@ -40,12 +49,17 @@ export function HomePage() {
     <div className="nx-home">
       <header className="nx-home__header">
         <div>
-          <p className="nx-home__eyebrow">Vista empresa</p>
+          <p className="nx-home__eyebrow">Consolidados</p>
           <h1 className="nx-dashboard__title">{config.title}</h1>
           <p className="nx-home__subtitle">{activeCompany?.name ?? config.subtitle} · Tesorería y operación consolidada de la empresa.</p>
         </div>
       </header>
 
+      {activeCompanyId && (canExpense || canRemittance) ? <div className="nx-work-actions">
+        {canExpense ? <Button onClick={() => openEntry('expense')}>Registrar gasto</Button> : null}
+        {canRemittance ? <Button variant="secondary" onClick={() => openEntry('remittance')}>Registrar remesa</Button> : null}
+      </div> : null}
+      {activeCompanyId && ((entry === 'expense' && canExpense) || (entry === 'remittance' && canRemittance)) ? <ProjectTreasuryEntry key={entry} kind={entry as 'expense' | 'remittance'} onClose={closeEntry} /> : null}
       {!activeCompanyId ? (
         <EmptyState title="Sin empresa activa" description="Selecciona o configura una compañía para cargar el dashboard." />
       ) : config.showTreasurySummary ? (
