@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Button, Card, EmptyState, ErrorState, Input, LoadingState, Select, StatCard, Table } from '../../design-system'
+import { Button, Card, EmptyState, ErrorState, Input, LoadingState, Modal, Select, StatCard, Table } from '../../design-system'
 import { voucherService } from '../../services/voucherService'
 import { projectService } from '../../services/projectService'
 import { apiFetch } from '../../services/httpClient'
@@ -34,6 +34,29 @@ export function ProjectWorkHome({ projectId }: { projectId: string }) {
   const [reverseDocumentId, setReverseDocumentId] = useState<string | null>(null)
   const [reversalReason, setReversalReason] = useState('')
   const [receiptError, setReceiptError] = useState('')
+  const [completeId, setCompleteId] = useState<string | null>(null)
+  const [historicalName, setHistoricalName] = useState('')
+  const [historicalType, setHistoricalType] = useState('PERSON')
+  const [historicalActivity, setHistoricalActivity] = useState('')
+  const [historicalMethod, setHistoricalMethod] = useState('')
+  const [historicalOperation, setHistoricalOperation] = useState('DIRECT')
+  const [historicalReference, setHistoricalReference] = useState('')
+  const [historicalReason, setHistoricalReason] = useState('')
+  const complete = useMutation({
+    mutationFn: () => apiFetch('/treasury/general-expenses/documents/' + encodeURIComponent(completeId!) + '/payment-details', {
+      method: 'PATCH',
+      body: JSON.stringify({ beneficiaryName: historicalName.trim(), beneficiaryType: historicalType,
+        activity: historicalActivity.trim() || undefined, operationType: historicalOperation,
+        paymentMethod: historicalMethod, reference: historicalReference.trim() || undefined, reason: historicalReason.trim() }),
+    }),
+    onSuccess: () => { setCompleteId(null); queryClient.invalidateQueries({queryKey: ['project']}) },
+    onError: error => handleMutationError(error, 'Completar datos históricos'),
+  })
+  function openHistorical(id: string) {
+    complete.reset(); setHistoricalName(''); setHistoricalType('PERSON'); setHistoricalActivity('')
+    setHistoricalMethod(''); setHistoricalOperation('DIRECT'); setHistoricalReference(''); setHistoricalReason('')
+    setCompleteId(id)
+  }
   const receipt = useMutation({mutationFn: async (id: string) => {
     const blob = await voucherService.download(id, {})
     const url = URL.createObjectURL(blob); const anchor = document.createElement('a'); anchor.href=url; anchor.download='S4P-Comprobante.pdf'; anchor.click(); window.setTimeout(() => URL.revokeObjectURL(url), 30000)
@@ -202,7 +225,8 @@ export function ProjectWorkHome({ projectId }: { projectId: string }) {
         <p className="nx-field__hint">Los gastos contabilizados no pueden borrarse directamente. Las correcciones deben realizarse mediante una reversión autorizada, conservando el historial.</p>
         <div className="nx-work-actions">
           {grants.has('treasury.voucher:read') && selectedExpense.beneficiaryName && selectedExpense.status === 'POSTED' ? <Button variant="secondary" loading={receipt.isPending} onClick={() => { setReceiptError(''); receipt.mutate(selectedExpense.id) }}>Ver / descargar comprobante</Button> : null}
-          {grants.has('treasury.voucher:read') && !selectedExpense.beneficiaryName ? <Link to="/finanzas/comprobantes">Completar comprobante histórico</Link> : null}
+          {grants.has('treasury.general_expense:create') && !selectedExpense.beneficiaryName && selectedExpense.documentTypeCode === 'GGE' && selectedExpense.status === 'POSTED' ?
+            <Button variant="secondary" onClick={() => openHistorical(selectedExpense.id)}>Completar datos históricos</Button> : null}
           {receiptError ? <p role="alert">{receiptError}</p> : null}
           {grants.has('accounting.journal_entry:read') ? <Link to="/finanzas/inspector">Abrir inspector de transacciones</Link> : null}
           {selectedExpense.status === 'POSTED' && selectedExpense.documentTypeCode === 'GGE' && grants.has('accounting.journal_entry:reverse') ?
@@ -239,6 +263,26 @@ export function ProjectWorkHome({ projectId }: { projectId: string }) {
         <Button type="submit" loading={linkParent.isPending}>Guardar vínculo</Button>{linkParent.error ? <p role="alert">{linkParent.error.message}</p> : null}
       </form> : null}
     </details>
+    {completeId ? <Modal open title="Completar datos del pago histórico" onClose={() => setCompleteId(null)}>
+      <p className="nx-field__hint">No genera otro pago ni cambia la fecha, el importe o la cuenta original. Introduce únicamente información comprobada.</p>
+      <form className="nx-treasury__form" onSubmit={event => { event.preventDefault(); complete.mutate() }}>
+        <Select label="Tipo de beneficiario" value={historicalType} onChange={event => setHistoricalType(event.target.value)}>
+          <option value="PERSON">Persona natural</option><option value="BUSINESS">Empresa / comercio</option><option value="CONSUMER">Compra de consumidor final</option>
+        </Select>
+        <Input label="Nombre del beneficiario / comercio" value={historicalName} onChange={event => setHistoricalName(event.target.value)} required maxLength={255} />
+        <Input label="Actividad / servicio" value={historicalActivity} onChange={event => setHistoricalActivity(event.target.value)} maxLength={100} />
+        <Select label="Tipo de operación" value={historicalOperation} onChange={event => setHistoricalOperation(event.target.value)}>
+          <option value="DIRECT">Compra / pago directo</option><option value="PARTIAL">Pago parcial</option><option value="FINAL">Liquidación</option>
+        </Select>
+        <Select label="Método real de pago" value={historicalMethod} required onChange={event => setHistoricalMethod(event.target.value)}>
+          <option value="">Seleccionar método confirmado</option><option value="CASH">Efectivo</option><option value="TRANSFER">Transferencia</option><option value="DEPOSIT">Depósito</option><option value="CHECK">Cheque</option><option value="CARD">Tarjeta</option><option value="OTHER">Otro</option>
+        </Select>
+        <Input label="Referencia de pago" value={historicalReference} required={['TRANSFER','DEPOSIT','CHECK','CARD'].includes(historicalMethod)} onChange={event => setHistoricalReference(event.target.value)} maxLength={120} />
+        <Input label="Motivo de la actualización" value={historicalReason} required minLength={10} maxLength={500} onChange={event => setHistoricalReason(event.target.value)} />
+        {complete.error ? <p role="alert">{complete.error.message}</p> : null}
+        <Button type="submit" loading={complete.isPending} disabled={!historicalName.trim() || !historicalMethod || historicalReason.trim().length < 10 || (['TRANSFER','DEPOSIT','CHECK','CARD'].includes(historicalMethod) && !historicalReference.trim())}>Guardar datos sin contabilizar otro pago</Button>
+      </form>
+    </Modal> : null}
     {activeEntry ? <ProjectTreasuryEntry key={`${projectId}-${activeEntry}`} project={p} kind={activeEntry} onClose={() => {
       setEntry(null); const next = new URLSearchParams(search); next.delete('entry'); next.delete('project'); setSearch(next, { replace: true }); refresh()
     }} /> : null}
