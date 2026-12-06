@@ -53,7 +53,7 @@ export function ProjectTreasuryEntry({ project, kind, onClose }: {
   const glAccounts = accounts.data ?? []
   const compatibleAccounts = (treasury.data ?? []).filter(account => account.currencyCode === (project.currencyCode || activeCompany?.functionalCurrencyCode))
   return kind === 'expense' ? <GeneralExpenseModal companyId={project.companyId} initialProject={project}
-    treasuryAccounts={compatibleAccounts} expenseAccounts={glAccounts.filter(a => a.isPostable && a.accountType === 'EXPENSE')} onClose={onClose} /> :
+    treasuryAccounts={treasury.data ?? []} expenseAccounts={glAccounts.filter(a => a.isPostable && a.accountType === 'EXPENSE')} onClose={onClose} /> :
     <RemittanceModal companyId={project.companyId} initialProject={project} functionalCurrencyCode={activeCompany?.functionalCurrencyCode ?? ''}
       treasuryAccounts={compatibleAccounts} counterAccounts={glAccounts.filter(a => a.isPostable && ['EQUITY', 'LIABILITY', 'REVENUE'].includes(a.accountType))} onClose={onClose} />
 }
@@ -808,6 +808,8 @@ function GeneralExpenseModal({
   const projects = Array.isArray(projectsQuery.data) ? projectsQuery.data : []
   const selectedTreasuryAccount = treasuryAccounts.find((account) => account.id === treasuryAccountId)
   const selectedCurrency = selectedTreasuryAccount?.currencyCode
+  const destination = projects.find(project => project.id === projectId)
+  const compatibleCurrency = scope !== 'PROJECT' || !destination?.currencyCode || destination.currencyCode === selectedCurrency
 
   const mutation = useMutation({
     mutationFn: ({
@@ -868,40 +870,35 @@ function GeneralExpenseModal({
           })
         }}
       >
-        {initialProject ? <p className="nx-field__hint">Gasto para: <strong>{initialProject.name}</strong></p> : <Select
-          name="expenseScope"
-          label="Alcance del gasto"
-          value={scope}
-          onChange={(event) => {
-            const next = event.target.value as 'GENERAL' | 'PROJECT'
-            setScope(next)
-            if (next !== 'PROJECT') setProjectId('')
-            resetContractGuard()
-          }}
-          required
-        >
-          <option value="GENERAL">General — Sin proyecto</option>
-          <option value="PROJECT">Proyecto — Atribuible a una obra</option>
-        </Select>}
-        {scope === 'PROJECT' && !initialProject ? (
-          <Select
-            name="projectId"
-            label="Proyecto"
-            value={projectId}
-            onChange={(event) => {
-              setProjectId(event.target.value)
+        {initialProject ? (
+          <Select name="projectId" label="Destino del gasto" value={scope === 'PROJECT' ? projectId : ''}
+            onChange={event => {
+              const next = event.target.value
+              setScope(next ? 'PROJECT' : 'GENERAL')
+              setProjectId(next)
               resetContractGuard()
-            }}
-            required
-          >
-            <option value="">Selecciona un proyecto…</option>
-            {projects.map((project) => (
-              <option key={project.id} value={project.id}>
-                {project.code ? `${project.code} — ` : ''}{project.name}
-              </option>
-            ))}
+            }}>
+            <option value="">Otros gastos · sin proyecto</option>
+            {projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
           </Select>
-        ) : null}
+        ) : <>
+          <Select name="expenseScope" label="Alcance del gasto" value={scope}
+            onChange={event => {
+              const next = event.target.value as 'GENERAL' | 'PROJECT'
+              setScope(next)
+              if (next !== 'PROJECT') setProjectId('')
+              resetContractGuard()
+            }} required>
+            <option value="GENERAL">General — Sin proyecto</option>
+            <option value="PROJECT">Proyecto — Atribuible a una obra</option>
+          </Select>
+          {scope === 'PROJECT' ? <Select name="projectId" label="Proyecto" value={projectId}
+            onChange={event => { setProjectId(event.target.value); resetContractGuard() }} required>
+            <option value="">Selecciona un proyecto…</option>
+            {projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
+          </Select> : null}
+        </>}
+        {projectsQuery.isError ? <p role="alert">No se pudieron cargar los destinos. <Button type="button" onClick={() => projectsQuery.refetch()}>Reintentar</Button></p> : null}
         <Select
           name="treasuryAccountId"
           label="Cuenta pagadora"
@@ -915,6 +912,7 @@ function GeneralExpenseModal({
             </option>
           ))}
         </Select>
+        {!compatibleCurrency ? <p role="alert">Selecciona una cuenta pagadora en la moneda del destino.</p> : null}
         <Select
           name="expenseAccountId"
           label="Cuenta de gasto"
@@ -1015,7 +1013,7 @@ function GeneralExpenseModal({
             !treasuryAccountId ||
             !selectedCurrency ||
             !expenseAccountId ||
-            (scope === 'PROJECT' && !projectId) ||
+            (scope === 'PROJECT' && (!destination || projectsQuery.isError || !compatibleCurrency)) ||
             (Boolean(contractGuardMessage) &&
               (!acknowledgeContractGuard || !contractGuardReason.trim()))
           }
