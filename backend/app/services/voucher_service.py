@@ -50,6 +50,7 @@ from app.models.project import Project
 from app.services import (
     evidence_service,
     treasury_direction_service,
+    treasury_service,
     voucher_issuance_service,
     voucher_verification_service,
 )
@@ -563,7 +564,7 @@ def generate_voucher_pdf(
     styles = _styles()
 
     lines = list(db.query(JournalLine).filter(JournalLine.accounting_document_id == document.id))
-    payment_details = next((line.extra_dimensions['s4pPayment'] for line in lines if line.extra_dimensions and line.extra_dimensions.get('s4pPayment')), None)
+    payment_details = treasury_service.recorded_payment_details(db, document)
     account_ids = {line.account_id for line in lines}
     accounts: dict[uuid.UUID, Account] = {}
     if account_ids:
