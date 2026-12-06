@@ -46,7 +46,7 @@ export const voucherService = {
       beneficiaryType?: BeneficiaryOption['beneficiaryType']
       beneficiaryId?: string
       beneficiary?: string
-      paymentMethod: string
+      paymentMethod?: string
       approvedBy?: string
       treasuryAccountId?: string
     },
@@ -54,7 +54,8 @@ export const voucherService = {
     // El pagador ya no se envía desde el cliente: es un dato fijo de la
     // compañía (Company Settings) que el backend resuelve. El beneficiario
     // se envía como (tipo, id) del registro real; el texto libre es fallback.
-    const params = new URLSearchParams({ paymentMethod: input.paymentMethod })
+    const params = new URLSearchParams()
+    if (input.paymentMethod) params.set('paymentMethod', input.paymentMethod)
     if (input.beneficiaryType && input.beneficiaryId) {
       params.set('beneficiaryType', input.beneficiaryType)
       params.set('beneficiaryId', input.beneficiaryId)
