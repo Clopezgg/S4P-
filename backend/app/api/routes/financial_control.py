@@ -93,6 +93,8 @@ def exception_center(
 @router.get("/cash-forecast", response_model=CashForecastResponse)
 def cash_forecast(
     company_id: uuid.UUID = Query(alias="companyId"),
+    currency_code: str | None = Query(default=None, alias="currencyCode", pattern="^[A-Z]{3}$"),
+    weeks: int = Query(default=13, ge=1, le=53),
     db: Session = Depends(get_db),
     current: tuple = Depends(get_current_user),
 ) -> CashForecastResponse:
@@ -100,7 +102,7 @@ def cash_forecast(
     assert_company_access(
         db, user_id=user.id, resource="core.company", action="read", company_id=company_id
     )
-    fc = cash_forecast_service.forecast(db, company_id=company_id)
+    fc = cash_forecast_service.forecast(db, company_id=company_id, currency_code=currency_code, weeks=weeks)
     return CashForecastResponse(
         as_of=fc.as_of,
         currency_code=fc.currency_code,

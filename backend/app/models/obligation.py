@@ -1,6 +1,6 @@
 """Recurring personal/project commitments, separate from the ERP general ledger.
 
-ObligationSettlement is an external-payment evidence record, not a bank movement.
+Settlements may be external evidence or a link to a posted Treasury outflow.
 The owner must have access to the referenced company but records remain private
 to their creator, including when scope=BUSINESS or THIRD_PARTY.
 """
@@ -54,14 +54,17 @@ class ObligationPlan(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
 
 class ObligationSettlement(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Append-only off-ledger payment evidence, without accounting side-effects."""
+    """Immutable installment receipt. Older external records have no journal link."""
     __tablename__ = "obligation_settlements"
     __table_args__ = (
         CheckConstraint("amount > 0", name="ck_obligation_settlements_amount"),
         UniqueConstraint("plan_id", "reference", name="uq_obligation_settlements_reference"),
+        UniqueConstraint("accounting_document_id", name="uq_obligation_settlement_document"),
     )
     plan_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("obligation_plans.id", ondelete="RESTRICT"), nullable=False, index=True)
+    accounting_document_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("accounting_documents.id", ondelete="RESTRICT"), nullable=True)
     occurrence_due_date: Mapped[date] = mapped_column(Date, nullable=False)
     payment_date: Mapped[date] = mapped_column(Date, nullable=False)
     amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)

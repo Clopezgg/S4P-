@@ -8,6 +8,7 @@ DOCUMENT_TYPE_SEEDS = (
     ("COR", "Corrección contable", "COR"),
     ("ANU", "Anulación / reversal", "ANU"),
     ("REM", "Remesa", "REM"),
+    ("OBL", "Pago de compromiso", "OBL"),
     ("GGE", "Gasto general", "GGE"),
     ("TRF", "Transferencia de tesorería", "TRF"),
     ("CCL", "Ajuste de cierre de caja", "CCL"),

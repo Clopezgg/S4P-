@@ -2,7 +2,7 @@ import re
 import uuid
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
-from sqlalchemy import func, or_
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user_id, get_db
@@ -19,6 +19,7 @@ from app.models.treasury import (
     Remittance,
     TreasuryAccount,
 )
+from app.models.voucher_issuance import VoucherIssuance
 from app.models.workforce import Worker
 from app.schemas.treasury import (
     BankStatementCreateRequest,
@@ -939,7 +940,7 @@ def download_voucher(
     beneficiary_type: str | None = Query(default=None, alias="beneficiaryType"),
     beneficiary_id: uuid.UUID | None = Query(default=None, alias="beneficiaryId"),
     payer: str | None = Query(default=None),
-    payment_method: str = Query(alias="paymentMethod"),
+    payment_method: str | None = Query(default=None, alias="paymentMethod"),
     approved_by: str | None = Query(default=None, alias="approvedBy"),
     treasury_account_id: uuid.UUID | None = Query(default=None, alias="treasuryAccountId"),
     db: Session = Depends(get_db),
@@ -976,7 +977,11 @@ def download_voucher(
 
     # Beneficiario: preferimos el registro real (Supplier/Worker/Customer);
     # el texto libre `beneficiary` solo se usa como fallback.
-    if beneficiary_type and beneficiary_id:
+    issued = db.scalar(select(VoucherIssuance).where(VoucherIssuance.accounting_document_id == document.id))
+    if issued and not (beneficiary_type or beneficiary_id or beneficiary or payment_method):
+        payment_method = issued.payment_method_snapshot
+        resolved_beneficiary = issued.beneficiary_name_snapshot
+    elif beneficiary_type and beneficiary_id:
         resolved_beneficiary = _resolve_beneficiary_name(
             db,
             company_id=document.company_id,
@@ -1015,6 +1020,8 @@ def download_voucher(
     # Evidencia obligatoria para transferencia / depósito / cheque
     # (orden maestra Phase 2). Debe existir al menos una Evidence adjunta al
     # documento contable de este comprobante.
+    if not payment_method or not payment_method.strip():
+        raise HTTPException(422, "Indica el método de pago.")
     if payment_method.strip().upper() in _METHODS_REQUIRING_EVIDENCE:
         has_evidence = (
             db.query(Evidence.id)

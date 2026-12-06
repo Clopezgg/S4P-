@@ -1,4 +1,4 @@
-import { apiFetch } from './httpClient'
+import { apiFetch, apiFetchBlob } from './httpClient'
 
 export interface CommitmentLine {
   id: string
@@ -68,7 +68,8 @@ export interface ManualSettlementInput {
 export interface ExternalSettlement extends ManualSettlementInput {
   id: string
   planId: string
-  accountingStatus: 'UNPOSTED_MANUAL'
+  accountingStatus: 'UNPOSTED_MANUAL' | 'POSTED' | 'REVERSED'
+  accountingDocumentId?: string | null
   reversedAt: string | null
   reversalReason: string | null
 }
@@ -95,6 +96,12 @@ export const commitmentsService = {
     apiFetch<ExternalSettlement>(`${settlementsPath(id)}/${encodeURIComponent(paymentId)}/reverse`, {
       method: 'POST', body: JSON.stringify({ reason }),
     }),
+  downloadReceipt: (documentId: string) => apiFetchBlob(`/treasury/vouchers/${encodeURIComponent(documentId)}`),
+  bookPayment: (planId: string, payload: ManualSettlementInput & {
+    treasuryAccountId: string; counterAccountId: string; beneficiary: string; fxRate?: string; proofId?: string
+  }) => apiFetch<ExternalSettlement>(`/obligation-plans/${encodeURIComponent(planId)}/payments`, {
+    method: 'POST', body: JSON.stringify(payload),
+  }),
   recordExternalSettlement: (id: string, payload: ManualSettlementInput) =>
     apiFetch<ExternalSettlement>(settlementsPath(id), {
       method: 'POST', body: JSON.stringify(payload),

@@ -28,7 +28,7 @@ describe('external settlement history', () => {
     render(<QueryClientProvider client={qc}>
       <ObligationSettlementHistory companyId="qa-company" plan={plan} />
     </QueryClientProvider>)
-    const disclosure = screen.getByText('Historial de pagos externos').closest('details')!
+    const disclosure = screen.getByText('Historial de pagos').closest('details')!
     disclosure.open = true
     fireEvent(disclosure, new Event('toggle'))
     fireEvent.click(await screen.findByRole('button', { name: 'Revertir pago externo' }))

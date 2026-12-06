@@ -1,0 +1,71 @@
+name: s4p_local
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: s4p
+      POSTGRES_USER: s4p_owner
+      POSTGRES_PASSWORD: ${S4P_DB_PASSWORD:?}
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "s4p_owner", "-d", "s4p"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  evidence:
+    image: mcr.microsoft.com/azure-storage/azurite:3.35.0
+    command: azurite-blob --blobHost 0.0.0.0 --location /data --disableTelemetry
+    environment:
+      AZURITE_ACCOUNTS: "s4plocal:${S4P_BLOB_KEY:?}"
+    volumes:
+      - evidence:/data
+    restart: unless-stopped
+
+  migrate:
+    image: s4p-local-app
+    build:
+      context: .
+      dockerfile: Dockerfile.render
+    environment:
+      DATABASE_URL: postgresql+psycopg://s4p_owner:${S4P_DB_PASSWORD:?}@postgres/s4p
+      S4P_APP_PASSWORD: ${S4P_APP_PASSWORD:?}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: ["python", "-m", "scripts.local_database"]
+    healthcheck:
+      disable: true
+
+  app:
+    image: s4p-local-app
+    environment:
+      APP_ENV: local
+      FRONTEND_URL: http://127.0.0.1:8000
+      DATABASE_URL: postgresql+psycopg://s4p_app:${S4P_APP_PASSWORD:?}@postgres/s4p
+      SECRET_KEY: ${S4P_SESSION_KEY:?}
+      EDIT_ACCESS_TOKEN_SALT: ${S4P_EDIT_SALT:?}
+      EDIT_ACCESS_TOKEN_DIGEST: ${S4P_EDIT_DIGEST:?}
+      EVIDENCE_BACKEND: azure_blob
+      EVIDENCE_CONTAINER_NAME: s4p-evidence
+      AZURE_STORAGE_CONNECTION_STRING: "DefaultEndpointsProtocol=http;AccountName=s4plocal;AccountKey=${S4P_BLOB_KEY:?};BlobEndpoint=http://evidence:10000/s4plocal;"
+      GIT_SHA: ${S4P_GIT_SHA:-unknown}
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      evidence:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/readyz',timeout=8).close()"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+    restart: unless-stopped
+
+volumes:
+  database:
+  evidence:

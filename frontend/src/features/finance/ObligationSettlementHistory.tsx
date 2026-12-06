@@ -16,6 +16,17 @@ export function ObligationSettlementHistory({
     queryKey, enabled: open,
     queryFn: ({ signal }) => commitmentsService.externalSettlements(plan.id, signal),
   })
+  const download = useMutation({
+    mutationFn: commitmentsService.downloadReceipt,
+    onSuccess: ({ blob, filename }) => {
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = filename || 'Comprobante-S4P.pdf'
+      a.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    },
+  })
   const reverse = useMutation({
     mutationFn: ({ id, reason }: { id: string, reason: string }) =>
       commitmentsService.reverseExternalSettlement(plan.id, id, reason),
@@ -29,7 +40,8 @@ export function ObligationSettlementHistory({
 
   return (
     <details onToggle={event => setOpen(event.currentTarget.open)}>
-      <summary>Historial de pagos externos</summary>
+      <summary>Historial de pagos</summary>
+      {download.isError && <p role="alert">{friendlyApiMessage(download.error)}</p>}
       {open && (history.isPending ? <p>Cargando historial…</p> : history.isError ? (
         <p role="alert">{friendlyApiMessage(history.error)}</p>
       ) : history.data.length ? (
@@ -37,6 +49,8 @@ export function ObligationSettlementHistory({
           {history.data.map(payment => (
             <li key={payment.id}>
               <p>{payment.reference} · {formatMoney(payment.amount, plan.currencyCode)} · {payment.paymentDate}</p>
+              {payment.accountingDocumentId && <button type="button" disabled={download.isPending}
+                onClick={() => download.mutate(payment.accountingDocumentId!)}>Descargar comprobante PDF</button>}
               {payment.reversedAt ? <p>Revertido · {payment.reversalReason}</p> : editingId === payment.id ? (
                 <form onSubmit={event => {
                   event.preventDefault()
@@ -59,12 +73,12 @@ export function ObligationSettlementHistory({
                   reverse.reset()
                   setReason('')
                   setEditingId(payment.id)
-                }}>Revertir pago externo</button>
+                }}>{payment.accountingDocumentId ? 'Revertir asiento y pago' : 'Revertir pago externo'}</button>
               )}
             </li>
           ))}
         </ul>
-      ) : <p>Sin pagos externos registrados.</p>)}
+      ) : <p>Sin pagos registrados.</p>)}
     </details>
   )
 }

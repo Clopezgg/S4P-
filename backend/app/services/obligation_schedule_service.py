@@ -4,9 +4,10 @@ from datetime import date, timedelta
 from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.models.accounting import AccountingDocument
 from app.models.obligation import (
     ObligationPlan,
     ObligationSettlement,
@@ -29,7 +30,7 @@ def occurrence_dates(plan: ObligationPlan, until: date) -> list[date]:
         return [first]
     dates = [first]
     year, month = first.year, first.month
-    for _ in range(600):
+    while (year, month) < (until.year, until.month):
         if month == 12:
             year, month = year + 1, 1
         else:
@@ -41,19 +42,26 @@ def occurrence_dates(plan: ObligationPlan, until: date) -> list[date]:
     return dates
 
 
+def is_occurrence(plan: ObligationPlan, due: date) -> bool:
+    if due < plan.first_due_date or (plan.last_due_date is not None and due > plan.last_due_date):
+        return False
+    if due == plan.first_due_date:
+        return True
+    return (plan.recurrence == "MONTHLY"
+            and (due.year, due.month) != (plan.first_due_date.year, plan.first_due_date.month)
+            and due == due_in_month(due.year, due.month, plan.due_day))
+
+
 def sum_paid(db: Session, plan_id: UUID) -> dict[date, Decimal]:
-    rows = db.execute(select(ObligationSettlement).where(
-        ObligationSettlement.plan_id == plan_id,
-        ~select(ObligationSettlementReversal.settlement_id).where(
-            ObligationSettlementReversal.settlement_id == ObligationSettlement.id
-        ).exists(),
-    )).scalars().all()
-    result: dict[date, Decimal] = {}
-    for row in rows:
-        result[row.occurrence_due_date] = result.get(
-            row.occurrence_due_date, Decimal("0")
-        ) + row.amount
-    return result
+    rows = db.execute(
+        select(ObligationSettlement.occurrence_due_date, func.sum(ObligationSettlement.amount))
+        .outerjoin(AccountingDocument, AccountingDocument.id == ObligationSettlement.accounting_document_id)
+        .outerjoin(ObligationSettlementReversal, ObligationSettlementReversal.settlement_id == ObligationSettlement.id)
+        .where(ObligationSettlement.plan_id == plan_id, ObligationSettlementReversal.settlement_id.is_(None),
+               or_(ObligationSettlement.accounting_document_id.is_(None), AccountingDocument.status == "POSTED"))
+        .group_by(ObligationSettlement.occurrence_due_date)
+    )
+    return dict(rows.all())
 
 
 def pending_lines(db: Session, *, company_id: UUID, user_id: UUID,

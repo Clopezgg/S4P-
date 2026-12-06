@@ -36,6 +36,7 @@ export function ObligationPlansPanel({ companyId }: { companyId: string }) {
   const [startMonth, setStartMonth] = useState(initialMonth)
   const [dueDay, setDueDay] = useState(15)
   const [singleDate, setSingleDate] = useState(initialDate)
+  const [lastDue, setLastDue] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState<string | null>(null)
 
@@ -70,7 +71,7 @@ export function ObligationPlansPanel({ companyId }: { companyId: string }) {
     <section className="s4p-commitments__panel" aria-label="Mis compromisos recurrentes">
       <h2>Mis compromisos personales y recurrentes</h2>
       <p>Terrenos (días 15 y 26), contratista (día 30), pagos externos, vehículos y otros compromisos. Introduce el importe real; nunca se generan cuotas monetarias de ejemplo.</p>
-      <p className="s4p-commitments__disclaimer">Registros privados del usuario actual. Planificación y constancias externas solamente: NO generan automáticamente pagos, facturas, transferencias ni asientos contables.</p>
+      <p className="s4p-commitments__disclaimer">Crear un plan conserva su calendario privado. Cada abono se registra desde la cuota correspondiente.</p>
       <details>
         <summary className="s4p-commitments__disclosure">+ Crear compromiso recurrente o puntual</summary>
         <form className="s4p-commitments__form" onSubmit={event => {
@@ -81,7 +82,7 @@ export function ObligationPlansPanel({ companyId }: { companyId: string }) {
           create.mutate({
             companyId, title: title.trim(), payee: payee.trim() || undefined,
             amount, category, scope, currencyCode: currencyCode.toUpperCase(),
-            recurrence, firstDueDate,
+            recurrence, firstDueDate, lastDueDate: recurrence === 'MONTHLY' && lastDue ? lastDue : null,
             dueDay: recurrence === 'MONTHLY' ? dueDay : Number(singleDate.slice(-2)),
           })
         }}>
@@ -125,6 +126,10 @@ export function ObligationPlansPanel({ companyId }: { companyId: string }) {
               </label>
               <label>Día de pago
                 <input required type="number" min={1} max={31} value={dueDay} onChange={e => setDueDay(Number(e.target.value))} />
+              </label>
+              <label>Último vencimiento (opcional)
+                <input type="date" min={startMonth ? firstDue(startMonth, dueDay) : undefined} value={lastDue}
+                  onChange={event => setLastDue(event.target.value)} />
               </label>
               <p className="s4p-commitments__form-note">Primera cuota: {startMonth ? firstDue(startMonth, dueDay) : '—'}. Los meses sin el día seleccionado usarán su último día calendario.</p>
             </>

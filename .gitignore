@@ -43,3 +43,6 @@ supabase/.temp/
 
 # Local screenshot / scratch output (visual verification)
 tmp/
+
+# Private local installation credentials
+.s4p-local/

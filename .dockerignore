@@ -11,3 +11,5 @@ frontend/test-results
 frontend/e2e-report
 .nexora-context
 .recovery
+
+.s4p-local

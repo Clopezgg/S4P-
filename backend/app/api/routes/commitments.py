@@ -12,12 +12,13 @@ from pydantic import Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, get_db
+from app.api.deps import get_db
 from app.core.business_time import business_today
 from app.models.ap import SupplierInvoice
 from app.models.contract_payment import ContractPaymentSchedule
 from app.models.supplier import Supplier, SupplierContract
 from app.schemas.base import CamelModel
+from app.security.obligation_access import private_user
 from app.services import contract_payment_service as cps
 from app.services import obligation_schedule_service as schedules
 from app.services.permission_service import (
@@ -81,7 +82,7 @@ def overview(
     company_id: uuid.UUID = Query(alias="companyId"),
     horizon_days: int = Query(default=90, ge=1, le=365),
     db: Session = Depends(get_db),
-    current=Depends(get_current_user),
+    current=Depends(private_user),
 ) -> CommitmentsOverview:
     user, _ = current
     assert_company_access(

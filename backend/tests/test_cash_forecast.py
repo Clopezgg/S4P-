@@ -92,3 +92,37 @@ def test_cash_forecast_uses_company_currency_without_treasury_accounts(client):
 
     assert response.status_code == 200, response.text
     assert response.json()["currencyCode"] == "USD"
+
+
+def test_forecast_keeps_currencies_separate_and_extends_horizon(client, monkeypatch):
+    login_admin(client)
+    company, bank, _expense, _payable, _supplier = _setup(client)
+    usd_gl = create_account(client, company_id=company["id"], code="1101",
+                            name="USD bank", account_type="ASSET")
+    equity = create_account(client, company_id=company["id"], code="3101",
+                            name="USD capital", account_type="EQUITY")
+    response = client.post("/api/treasury/accounts", json={
+        "companyId": company["id"], "name": "USD bank", "kind": "BANK",
+        "currencyCode": "USD", "glAccountId": usd_gl["id"],
+    })
+    assert response.status_code == 201, response.text
+    usd_account = response.json()
+    from app.services import cash_forecast_service
+
+    original_balance = cash_forecast_service.treasury_service.treasury_account_balance
+
+    def balance(db, account):
+        if str(account.id) == usd_account["id"]:
+            return Decimal("20.00")
+        return original_balance(db, account)
+
+    monkeypatch.setattr(cash_forecast_service.treasury_service, "treasury_account_balance", balance)
+    url = f"/api/financial-control/cash-forecast?companyId={company['id']}"
+    hnl = client.get(url).json()
+    usd = client.get(url + "&currencyCode=USD&weeks=53").json()
+    assert hnl["currencyCode"] == "HNL"
+    assert Decimal(hnl["openingBalance"]) == Decimal("1000")
+    assert usd["currencyCode"] == "USD"
+    assert Decimal(usd["openingBalance"]) == Decimal("20")
+    assert len(usd["weeks"]) == 53
+    assert client.get(url + "&weeks=54").status_code == 422

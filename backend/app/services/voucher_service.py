@@ -463,6 +463,7 @@ def generate_voucher_pdf(
     bank_label: str | None = None,
     bank_reference: str | None = None,
     issued_on: date | None = None,
+    transaction_reference: str | None = None,
 ) -> bytes:
     document = db.get(AccountingDocument, accounting_document_id)
     if document is None:
@@ -529,7 +530,7 @@ def generate_voucher_pdf(
         payment_method=payment_method,
         bank_name=bank_label,
         bank_account_mask=_mask_reference(bank_reference),
-        bank_transaction_reference=(contract_ctx or {}).get("bank_transaction_reference"),
+        bank_transaction_reference=(contract_ctx or {}).get("bank_transaction_reference") or transaction_reference,
         payment_observations=(contract_ctx or {}).get("observations"),
         amount=_q_amount(total),
         currency_code=currency,

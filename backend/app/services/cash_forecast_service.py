@@ -24,7 +24,6 @@ from app.services import treasury_service
 
 _AP_OPEN = ("APPROVED", "SCHEDULED", "PARTIALLY_PAID")
 _AR_OPEN = ("APPROVED", "PARTIALLY_COLLECTED")
-_WEEKS = 13
 
 
 @dataclass(frozen=True)
@@ -49,7 +48,7 @@ class CashForecast:
     has_liquidity_alert: bool = False
 
 
-def _ap_outflows_by_due(db: Session, company_id) -> list[tuple[date, Decimal]]:
+def _ap_outflows_by_due(db: Session, company_id, currency) -> list[tuple[date, Decimal]]:
     """(fecha, monto) de salidas AP. Si la factura tiene plan de pago, cada
     cuota es un evento; si no, la factura entera vence en su due_date."""
     invoices = db.execute(
@@ -60,7 +59,7 @@ def _ap_outflows_by_due(db: Session, company_id) -> list[tuple[date, Decimal]]:
             SupplierInvoice.tax_amount,
             SupplierInvoice.amount_paid,
         )
-        .where(SupplierInvoice.company_id == company_id)
+        .where(SupplierInvoice.company_id == company_id, SupplierInvoice.currency_code == currency)
         .where(SupplierInvoice.status.in_(_AP_OPEN))
     ).all()
     if not invoices:
@@ -100,10 +99,10 @@ def _ap_outflows_by_due(db: Session, company_id) -> list[tuple[date, Decimal]]:
     return events
 
 
-def _ar_inflows_by_due(db: Session, company_id) -> list[tuple[date, Decimal]]:
+def _ar_inflows_by_due(db: Session, company_id, currency) -> list[tuple[date, Decimal]]:
     rows = db.execute(
         select(CustomerInvoice.due_date, CustomerInvoice.amount, CustomerInvoice.amount_collected)
-        .where(CustomerInvoice.company_id == company_id)
+        .where(CustomerInvoice.company_id == company_id, CustomerInvoice.currency_code == currency)
         .where(CustomerInvoice.status.in_(_AR_OPEN))
     ).all()
     events: list[tuple[date, Decimal]] = []
@@ -114,24 +113,22 @@ def _ar_inflows_by_due(db: Session, company_id) -> list[tuple[date, Decimal]]:
     return events
 
 
-def forecast(db: Session, *, company_id, as_of: date | None = None) -> CashForecast:
+def forecast(db: Session, *, company_id, as_of: date | None = None, currency_code: str | None = None, weeks: int = 13) -> CashForecast:
     as_of = as_of or business_today()
 
     company = db.get(Company, company_id)
     if company is None or not company.functional_currency_code:
         raise ValueError("La compañía no tiene moneda funcional configurada")
 
+    currency = currency_code or company.functional_currency_code
     accounts = db.execute(
-        select(TreasuryAccount).where(TreasuryAccount.company_id == company_id)
+        select(TreasuryAccount).where(TreasuryAccount.company_id == company_id, TreasuryAccount.currency_code == currency)
     ).scalars().all()
     opening = sum(
         (treasury_service.treasury_account_balance(db, a) for a in accounts), Decimal("0")
     )
-    currency = company.functional_currency_code
-
-    ap_events = _ap_outflows_by_due(db, company_id)
-    ar_events = _ar_inflows_by_due(db, company_id)
-    horizon_end = as_of + timedelta(days=_WEEKS * 7 - 1)
+    ap_events = _ap_outflows_by_due(db, company_id, currency)
+    ar_events = _ar_inflows_by_due(db, company_id, currency)
 
     result = CashForecast(
         as_of=as_of, currency_code=currency, opening_balance=opening
@@ -140,7 +137,7 @@ def forecast(db: Session, *, company_id, as_of: date | None = None) -> CashForec
     min_balance = opening
     first_negative: int | None = None
 
-    for i in range(_WEEKS):
+    for i in range(weeks):
         w_start = as_of + timedelta(days=i * 7)
         w_end = w_start + timedelta(days=6)
         # Semana 0: incluye todo lo vencido antes de hoy (backlog) + esta semana.
@@ -168,11 +165,6 @@ def forecast(db: Session, *, company_id, as_of: date | None = None) -> CashForec
                 projected_balance=running.quantize(Decimal("0.01")),
             )
         )
-
-    # Consumir los eventos posteriores al horizonte no cambia el gráfico pero
-    # evita sorpresas: si algo grande vence justo después, no se pierde aquí
-    # (el horizonte fijo es de 13 semanas por diseño).
-    _ = horizon_end
 
     result.min_projected_balance = min_balance.quantize(Decimal("0.01"))
     result.first_negative_week_index = first_negative

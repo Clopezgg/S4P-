@@ -1,10 +1,12 @@
-import { useMemo, useState } from 'react'
+import { useContext, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { useActiveCompany } from '../../hooks/useActiveCompany'
 import { commitmentsService, type CommitmentLine } from '../../services/commitmentsService'
 import { friendlyApiMessage } from '../../services/httpClient'
 import { ObligationPlansPanel } from './ObligationPlansPanel'
+import { AuthContext } from '../auth/auth-context'
+import { BookedPaymentForm } from './BookedPaymentForm'
 import { ManualSettlementForm } from './ManualSettlementForm'
 import { WorkNeedsPanel } from './WorkNeedsPanel'
 import { formatMoney } from '../../utils/currency'
@@ -35,6 +37,9 @@ export function CommitmentsCenterPage() {
   const [filter, setFilter] = useState('ALL')
   const [search, setSearch] = useState('')
   const [selectedManualId, setSelectedManualId] = useState<string | null>(null)
+  const [bookLineId, setBookLineId] = useState<string | null>(null)
+  const permissions = useContext(AuthContext)?.user?.permissions ?? []
+  const canBook = permissions.includes('treasury.general_expense:create') && permissions.includes('treasury.voucher:read')
   const [horizon, setHorizon] = useState(90)
 
   const query = useQuery({
@@ -181,10 +186,20 @@ export function CommitmentsCenterPage() {
                       {Number(line.paid) > 0 && <span>Abonado: {formatMoney(line.paid, line.currencyCode)}</span>}
                     </div>
                     {line.source === 'MANUAL' && line.planId ? (
-                      <button type="button" onClick={() => setSelectedManualId(
+                      <div className="s4p-commitments__chips">
+                      <button type="button" onClick={() => { setBookLineId(null); setSelectedManualId(
                         selectedManualId === line.id ? null : line.id,
-                      )}>Registrar abono</button>
+                      )} }>Registrar abono</button>
+                      {canBook && line.scope === 'BUSINESS' && <button type="button" onClick={() => {
+                        setSelectedManualId(null)
+                        setBookLineId(bookLineId === line.id ? null : line.id)
+                      }}>Contabilizar pago</button>}
+                      </div>
                     ) : <Link to={line.detailUrl}>Ver detalle</Link>}
+                    {bookLineId === line.id && activeCompanyId && line.planId && (
+                      <BookedPaymentForm key={line.id} companyId={activeCompanyId} planId={line.planId}
+                        line={line} currency={activeCompany?.functionalCurrencyCode} close={() => setBookLineId(null)} />
+                    )}
                     {selectedManualId === line.id && line.source === 'MANUAL' && activeCompanyId && (
                       <ManualSettlementForm key={line.id} line={line}
                         companyId={activeCompanyId} close={() => setSelectedManualId(null)} />
@@ -213,9 +228,7 @@ export function CommitmentsCenterPage() {
           <Link to="/proyectos">Terrenos y obras como proyectos</Link>
         </div>
         <p className="s4p-commitments__disclaimer">
-          Los saldos del ERP provienen de facturas y contratos; los compromisos manuales son
-          planificación privada sin contabilización. Las alertas externas y conciliación automática
-          con pagos reales siguen pendientes de certificación. Esta pantalla no realiza transferencias.
+          Los abonos externos documentan pagos realizados fuera de S4P. Contabilizar un pago empresarial registra su salida en tesorería, el asiento y el comprobante.
         </p>
       </section>
     </main>
