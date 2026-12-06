@@ -65,6 +65,17 @@ class RemittanceResponse(CamelModel):
     accounting_document_id: uuid.UUID
 
 
+class ExpensePaymentDetails(CamelModel):
+    beneficiary_type: Literal["SUPPLIER", "WORKER", "CUSTOMER", "PERSON", "BUSINESS", "CONSUMER"]
+    beneficiary_id: uuid.UUID | None = None
+    beneficiary_name: str = Field(min_length=1, max_length=255)
+    activity: str | None = Field(default=None, max_length=100)
+    operation_type: Literal["DIRECT", "PARTIAL", "FINAL"] = "DIRECT"
+    payment_method: Literal["CASH", "TRANSFER", "DEPOSIT", "CHECK", "CARD", "OTHER"]
+    reference: str | None = Field(default=None, max_length=120)
+    observations: str | None = Field(default=None, max_length=500)
+
+
 class GeneralExpenseCreateRequest(CamelModel):
     company_id: uuid.UUID
     treasury_account_id: uuid.UUID
@@ -80,6 +91,7 @@ class GeneralExpenseCreateRequest(CamelModel):
     # corresponde a una obligación contractual abierta del proyecto.
     acknowledge_contractual_conflict: bool = False
     contractual_conflict_reason: str | None = Field(default=None, max_length=500)
+    payment_details: ExpensePaymentDetails | None = None
 
 
 class GeneralExpenseResponse(CamelModel):
