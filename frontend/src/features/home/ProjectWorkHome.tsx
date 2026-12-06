@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Button, Card, EmptyState, ErrorState, Input, LoadingState, Select, StatCard, Table } from '../../design-system'
+import { voucherService } from '../../services/voucherService'
 import { projectService } from '../../services/projectService'
 import { apiFetch } from '../../services/httpClient'
 import { useMutationError } from '../../hooks/useMutationError'
@@ -32,6 +33,11 @@ export function ProjectWorkHome({ projectId }: { projectId: string }) {
   const [selectedExpenseId, setSelectedExpenseId] = useState<string | null>(null)
   const [reverseDocumentId, setReverseDocumentId] = useState<string | null>(null)
   const [reversalReason, setReversalReason] = useState('')
+  const [receiptError, setReceiptError] = useState('')
+  const receipt = useMutation({mutationFn: async (id: string) => {
+    const blob = await voucherService.download(id, {})
+    const url = URL.createObjectURL(blob); const anchor = document.createElement('a'); anchor.href=url; anchor.download='S4P-Comprobante.pdf'; anchor.click(); window.setTimeout(() => URL.revokeObjectURL(url), 30000)
+  }, onError: error => setReceiptError(error instanceof Error ? error.message : 'No se pudo emitir el comprobante')})
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState<string | null>(null)
   const [parentId, setParentId] = useState<string | null>(null)
@@ -86,7 +92,7 @@ export function ProjectWorkHome({ projectId }: { projectId: string }) {
     setExporting(true)
     setExportError(null)
     try {
-      const rows = [['Fecha', 'Obra / trabajo', 'Documento', 'Concepto', 'Importe', 'Moneda', 'Estado']]
+      const rows = [['Fecha', 'Obra / trabajo', 'Documento', 'Concepto', 'Beneficiario', 'Método', 'Referencia', 'Tipo de pago', 'Importe', 'Moneda', 'Estado']]
       let currentOffset = 0
       while (currentOffset < data.filteredExpenseCount) {
         const page = await projectService.getSpending(projectId, undefined, currentOffset, spendingFilters, 100)
@@ -94,7 +100,7 @@ export function ProjectWorkHome({ projectId }: { projectId: string }) {
         for (const row of page.expenses) {
           rows.push([
             row.effectiveDate, projectNames.get(row.projectId) ?? '', row.documentNumber,
-            row.description ?? '', row.amount, data.currencyCode,
+            row.description ?? '', row.beneficiaryName ?? '', row.paymentMethod ?? '', row.paymentReference ?? '', row.operationType ?? '', row.amount, data.currencyCode,
             row.status === 'REVERSED' ? 'Revertido' : 'Contabilizado',
           ])
         }
@@ -156,7 +162,7 @@ export function ProjectWorkHome({ projectId }: { projectId: string }) {
     <div id="gastos-de-la-obra"><Card title="Todos los gastos">
       <p>Gastos contabilizados de esta obra y sus trabajos. Los reversos se muestran para conservar el historial.</p>
       <div className="nx-treasury__form">
-        <Input label="Buscar concepto o documento" value={expenseSearch} onChange={event => { setExpenseSearch(event.target.value); setOffset(0) }} placeholder="Cemento, factura, proveedor…" />
+        <Input label="Buscar concepto, beneficiario o referencia" value={expenseSearch} onChange={event => { setExpenseSearch(event.target.value); setOffset(0) }} placeholder="Cemento, factura, proveedor…" />
         <div className="nx-work-actions">
           <Input label="Desde" type="date" value={expenseFrom} onChange={event => { setExpenseFrom(event.target.value); setOffset(0) }} />
           <Input label="Hasta" type="date" value={expenseTo} onChange={event => { setExpenseTo(event.target.value); setOffset(0) }} />
@@ -175,9 +181,12 @@ export function ProjectWorkHome({ projectId }: { projectId: string }) {
         {data.filteredExpenseCount > 0 ? <Button variant="secondary" loading={exporting} disabled={exporting} onClick={exportFilteredExpenses}>Exportar todos los filtrados (CSV para Excel)</Button> : null}
       </div>
       {filteredExpenses.length ? <Table rows={filteredExpenses} getRowKey={row => row.id} columns={[
-        { key: 'date', header: 'Fecha', render: row => row.effectiveDate },
+        { key: 'date', header: 'Fecha', render: row => row.effectiveDate.split('-').reverse().join('/') },
         { key: 'work', header: 'Proyecto / trabajo', render: row => projectNames.get(row.projectId) ?? '—' },
         { key: 'description', header: 'Concepto', render: row => row.description || row.documentNumber },
+        { key: 'beneficiary', header: 'Pagado a', render: row => row.beneficiaryName ?? 'Sin identificar' },
+        { key: 'method', header: 'Método', render: row => row.paymentMethod ?? 'Sin confirmar' },
+        { key: 'reference', header: 'Referencia', render: row => row.paymentReference ?? '—' },
         { key: 'amount', header: 'Importe', numeric: true, render: row => formatMoney(row.amount, data.currencyCode) },
         { key: 'status', header: 'Estado', render: row => row.status === 'REVERSED' ? 'Revertido' : 'Contabilizado' },
         { key: 'actions', header: 'Acciones', render: row => <Button variant="secondary" onClick={() => setSelectedExpenseId(row.id)}>Ver detalle</Button> },
@@ -186,10 +195,15 @@ export function ProjectWorkHome({ projectId }: { projectId: string }) {
         <p><strong>Documento:</strong> {selectedExpense.documentNumber}</p>
         <p><strong>Concepto:</strong> {selectedExpense.description ?? '—'}</p>
         <p><strong>Trabajo:</strong> {projectNames.get(selectedExpense.projectId) ?? '—'}</p>
-        <p><strong>Fecha:</strong> {selectedExpense.effectiveDate} · <strong>Importe:</strong> {formatMoney(selectedExpense.amount, data.currencyCode)}</p>
+        <p><strong>Pagado a:</strong> {selectedExpense.beneficiaryName ?? 'Sin identificar'}</p>
+        <p><strong>Método:</strong> {selectedExpense.paymentMethod ?? 'Sin confirmar'} · <strong>Referencia:</strong> {selectedExpense.paymentReference ?? '—'}</p>
+        <p><strong>Fecha:</strong> {selectedExpense.effectiveDate.split('-').reverse().join('/')} · <strong>Importe:</strong> {formatMoney(selectedExpense.amount, data.currencyCode)}</p>
         <p><strong>Estado:</strong> {selectedExpense.status === 'REVERSED' ? 'Revertido' : 'Contabilizado'}</p>
         <p className="nx-field__hint">Los gastos contabilizados no pueden borrarse directamente. Las correcciones deben realizarse mediante una reversión autorizada, conservando el historial.</p>
         <div className="nx-work-actions">
+          {grants.has('treasury.voucher:read') && selectedExpense.beneficiaryName && selectedExpense.status === 'POSTED' ? <Button variant="secondary" loading={receipt.isPending} onClick={() => { setReceiptError(''); receipt.mutate(selectedExpense.id) }}>Ver / descargar comprobante</Button> : null}
+          {grants.has('treasury.voucher:read') && !selectedExpense.beneficiaryName ? <Link to="/finanzas/comprobantes">Completar comprobante histórico</Link> : null}
+          {receiptError ? <p role="alert">{receiptError}</p> : null}
           {grants.has('accounting.journal_entry:read') ? <Link to="/finanzas/inspector">Abrir inspector de transacciones</Link> : null}
           {selectedExpense.status === 'POSTED' && selectedExpense.documentTypeCode === 'GGE' && grants.has('accounting.journal_entry:reverse') ?
             <Button variant="secondary" onClick={() => { setReverseDocumentId(selectedExpense.id); setReversalReason('') }}>
