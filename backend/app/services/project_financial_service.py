@@ -253,7 +253,7 @@ def get_spending(db: Session, *, project_id: uuid.UUID,
                  search: str | None = None) -> dict:
     """Selected work and its explicitly linked jobs. Never company-wide cash."""
     from app.models.project import Project
-    from app.models.treasury import Remittance
+    from app.models.treasury import Remittance, TreasuryAccount
 
     project = db.get(Project, project_id)
     if project is None:
@@ -323,6 +323,25 @@ def get_spending(db: Session, *, project_id: uuid.UUID,
         .order_by(costs.c.effective_date.desc(), costs.c.id).offset(offset).limit(limit)
     ).mappings())
     currency = project.currency_code or company.functional_currency_code
+    # Cash movement is independent of expense recognition. Count each still
+    # effective outgoing payment once, excluding internal transfers and reversals.
+    cash_gl = select(TreasuryAccount.gl_account_id).where(
+        TreasuryAccount.company_id == project.company_id,
+        TreasuryAccount.currency_code == currency,
+    )
+    cash_net = func.sum(JournalLine.credit_amount - JournalLine.debit_amount)
+    paid_docs = (
+        select(AccountingDocument.id, cash_net.label("paid"))
+        .join(JournalLine, JournalLine.accounting_document_id == AccountingDocument.id)
+        .where(AccountingDocument.company_id == project.company_id,
+               AccountingDocument.project_id.in_(ids),
+               AccountingDocument.currency_code == currency,
+               AccountingDocument.status == "POSTED",
+               AccountingDocument.document_type_code != "ANU",
+               JournalLine.account_id.in_(cash_gl))
+        .group_by(AccountingDocument.id).having(cash_net > 0).subquery()
+    )
+    total_paid = db.scalar(select(func.coalesce(func.sum(paid_docs.c.paid), 0)))
     remittances = None
     if include_remittances:
         remittances = db.scalar(select(func.coalesce(func.sum(Remittance.original_amount), 0))
@@ -332,7 +351,7 @@ def get_spending(db: Session, *, project_id: uuid.UUID,
                                       Remittance.currency_code == currency,
                                       AccountingDocument.status == "POSTED"))
     return {"project_id": project_id, "currency_code": currency,
-            "total_expenses": total, "total_remittances": remittances,
+            "total_expenses": total, "total_paid": total_paid, "total_remittances": remittances,
             "scope_limited": allowed_project_ids is not None,
             "expense_count": count, "filtered_expense_count": filtered_count,
             "filtered_total_expenses": filtered_total, "expenses": expenses,
