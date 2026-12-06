@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user_id, get_db
 from app.api.deps_correlation import get_correlation_id
 from app.domain.errors import InvalidFinancialReferenceError, VoucherNotOutflowError
-from app.models.accounting import AccountingDocument, JournalLine
+from app.models.accounting import AccountingDocument
 from app.models.company import Company
 from app.models.crm import Customer
 from app.models.evidence import Evidence
@@ -34,6 +34,7 @@ from app.schemas.treasury import (
     FundRestrictionResponse,
     GeneralExpenseCreateRequest,
     GeneralExpenseResponse,
+    HistoricalPaymentDetailsRequest,
     ReconciliationMatchRequest,
     RemittanceCreateRequest,
     RemittanceResponse,
@@ -351,6 +352,70 @@ def create_general_expense(
     except Exception:
         db.rollback()
         raise
+
+
+@router.patch("/general-expenses/documents/{document_id}/payment-details")
+def complete_historical_payment_details(
+    document_id: uuid.UUID,
+    payload: HistoricalPaymentDetailsRequest,
+    db: Session = Depends(get_db),
+    user=Depends(require_permission("treasury.general_expense", "create")),
+    correlation_id: str = Depends(get_correlation_id),
+):
+    """Complete facts missing from a legacy payment; no new accounting entry."""
+    document = db.scalar(select(AccountingDocument).where(
+        AccountingDocument.id == document_id
+    ).with_for_update())
+    if document is None:
+        raise HTTPException(404, "Documento no encontrado.")
+    assert_company_access(db, user_id=user.id, resource="treasury.general_expense",
+                          action="create", company_id=document.company_id)
+    if document.project_id is not None:
+        assert_project_access(db, user_id=user.id, resource="project", action="read",
+                              project_id=document.project_id)
+    expense = db.scalar(select(GeneralExpense).where(
+        GeneralExpense.accounting_document_id == document.id,
+        GeneralExpense.company_id == document.company_id,
+    ))
+    if expense is None or document.status != "POSTED":
+        raise HTTPException(409, "Solo se pueden completar gastos generales contabilizados.")
+    if treasury_service.recorded_payment_details(db, document):
+        raise HTTPException(409, "Este pago ya tiene datos registrados.")
+    if db.scalar(select(VoucherIssuance.id).where(
+        VoucherIssuance.accounting_document_id == document.id
+    )):
+        raise HTTPException(409, "Ya existe un comprobante emitido; se requiere una corrección documental autorizada.")
+    details = payload.model_dump(mode="json", by_alias=True, exclude={"reason"})
+    if payload.beneficiary_type in ("SUPPLIER", "WORKER", "CUSTOMER"):
+        if payload.beneficiary_id is None:
+            raise HTTPException(422, "Selecciona el beneficiario registrado.")
+        details["beneficiaryName"] = _resolve_beneficiary_name(
+            db, company_id=document.company_id, beneficiary_type=payload.beneficiary_type,
+            beneficiary_id=payload.beneficiary_id,
+        )
+    elif payload.beneficiary_id is not None:
+        raise HTTPException(422, "Identificador de beneficiario no válido.")
+    details["beneficiaryName"] = details["beneficiaryName"].strip()
+    if not details["beneficiaryName"] or len(payload.reason.strip()) < 10:
+        raise HTTPException(422, "Indica beneficiario y motivo de la actualización.")
+    account = db.get(TreasuryAccount, expense.treasury_account_id)
+    if account is None or account.company_id != document.company_id:
+        raise HTTPException(409, "La cuenta pagadora original no está disponible.")
+    method = payload.payment_method
+    if method == "CASH" and account.kind != "CASH":
+        raise HTTPException(422, "La cuenta original no es de efectivo; revisa el asiento antes de completar.")
+    if method in ("TRANSFER", "DEPOSIT", "CHECK", "CARD"):
+        if account.kind != "BANK" or not (payload.reference or "").strip():
+            raise HTTPException(422, "El pago bancario requiere cuenta bancaria original y referencia.")
+    audit_service.record(
+        db, actor_user_id=user.id, action="treasury.payment_details.complete",
+        entity_type="accounting_document", entity_id=document.id,
+        company_id=document.company_id, project_id=document.project_id,
+        before=None, after={"paymentDetails": details, "reason": payload.reason.strip()},
+        correlation_id=correlation_id,
+    )
+    db.commit()
+    return {"accountingDocumentId": str(document.id), "paymentDetails": details}
 
 
 @router.post("/transfers", response_model=TreasuryTransferResponse, status_code=201)
@@ -995,8 +1060,13 @@ def download_voucher(
     # Beneficiario: preferimos el registro real (Supplier/Worker/Customer);
     # el texto libre `beneficiary` solo se usa como fallback.
     issued = db.scalar(select(VoucherIssuance).where(VoucherIssuance.accounting_document_id == document.id))
-    expense = db.scalar(select(GeneralExpense).where(GeneralExpense.accounting_document_id == document.id, GeneralExpense.company_id == document.company_id))
-    payment = None if expense is None else next((line.extra_dimensions['s4pPayment'] for line in db.scalars(select(JournalLine).where(JournalLine.accounting_document_id == document.id, JournalLine.account_id == expense.expense_account_id)) if line.extra_dimensions and line.extra_dimensions.get('s4pPayment')), None)
+    if document.project_id is not None:
+        assert_project_access(db, user_id=user.id, resource="project", action="read", project_id=document.project_id)
+    expense = db.scalar(select(GeneralExpense).where(
+        GeneralExpense.accounting_document_id == document.id,
+        GeneralExpense.company_id == document.company_id,
+    ))
+    payment = treasury_service.recorded_payment_details(db, document)
     if payment:
         beneficiary = payment['beneficiaryName']
         payment_method = payment['paymentMethod']
