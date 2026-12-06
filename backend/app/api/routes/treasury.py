@@ -398,15 +398,12 @@ def complete_historical_payment_details(
     details["beneficiaryName"] = details["beneficiaryName"].strip()
     if not details["beneficiaryName"] or len(payload.reason.strip()) < 10:
         raise HTTPException(422, "Indica beneficiario y motivo de la actualización.")
-    account = db.get(TreasuryAccount, expense.treasury_account_id)
+    account = db.scalar(select(TreasuryAccount).where(
+        TreasuryAccount.id == expense.treasury_account_id
+    ).with_for_update())
     if account is None or account.company_id != document.company_id:
         raise HTTPException(409, "La cuenta pagadora original no está disponible.")
-    method = payload.payment_method
-    if method == "CASH" and account.kind != "CASH":
-        raise HTTPException(422, "La cuenta original no es de efectivo; revisa el asiento antes de completar.")
-    if method in ("TRANSFER", "DEPOSIT", "CHECK", "CARD"):
-        if account.kind != "BANK" or not (payload.reference or "").strip():
-            raise HTTPException(422, "El pago bancario requiere cuenta bancaria original y referencia.")
+    treasury_service.validate_payment_method(db, account, details, exclude_document_id=document.id)
     audit_service.record(
         db, actor_user_id=user.id, action="treasury.payment_details.complete",
         entity_type="accounting_document", entity_id=document.id,
@@ -1029,7 +1026,7 @@ def download_voucher(
     user_id: uuid.UUID = Depends(get_current_user_id),
     user=Depends(require_permission("treasury.voucher", "read")),
 ) -> Response:
-    document = db.get(AccountingDocument, accounting_document_id)
+    document = db.scalar(select(AccountingDocument).where(AccountingDocument.id == accounting_document_id).with_for_update())
     if document is None:
         raise InvalidFinancialReferenceError(
             f"AccountingDocument {accounting_document_id} no existe"
