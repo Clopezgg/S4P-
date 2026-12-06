@@ -52,7 +52,7 @@ export function QuickCreate({ open, onClose }: QuickCreateProps) {
                 onClick={() => {
                   onClose()
                   const kind = action.label === 'Registrar gasto' ? 'expense' : action.label === 'Registrar remesa' ? 'remittance' : null
-                  navigate(kind && context.activeProjectId ? `/inicio?entry=${kind}&project=${encodeURIComponent(context.activeProjectId)}` : action.to)
+                  navigate(kind ? `/inicio?entry=${kind}${context.activeProjectId ? `&project=${encodeURIComponent(context.activeProjectId)}` : ''}` : action.to)
                 }}
               >
                 <span className="nx-quick-create__icon" aria-hidden="true">
