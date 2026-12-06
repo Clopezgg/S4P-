@@ -39,10 +39,10 @@ type ModalKind = 'account' | 'remittance' | 'expense' | 'transfer' | null
 const REMITTANCE_PAGE_SIZE = 25
 
 export function ProjectTreasuryEntry({ project, kind, onClose }: {
-  project: Project; kind: 'expense' | 'remittance'; onClose: () => void
+  project?: Project; kind: 'expense' | 'remittance'; onClose: () => void
 }) {
   const { activeCompanyId, activeCompany } = useActiveCompany()
-  const matchesCompany = project.companyId === activeCompanyId
+  const matchesCompany = Boolean(activeCompanyId) && (!project || project.companyId === activeCompanyId)
   const accounts = useQuery({ queryKey: ['master-data', 'accounts', activeCompanyId],
     queryFn: () => masterDataService.listAccounts(activeCompanyId as string), enabled: matchesCompany })
   const treasury = useQuery({ queryKey: ['treasury', 'accounts', activeCompanyId],
@@ -51,11 +51,11 @@ export function ProjectTreasuryEntry({ project, kind, onClose }: {
   if (accounts.isLoading || treasury.isLoading) return <Modal open title="Preparando registro" onClose={onClose}><LoadingState label="Cargando cuentas…" /></Modal>
   if (accounts.isError || treasury.isError) return <Modal open title="No se pudieron cargar las cuentas" onClose={onClose}><ErrorState description="Revisa tu acceso a las cuentas de Tesorería y al catálogo contable." onRetry={() => { accounts.refetch(); treasury.refetch() }} /></Modal>
   const glAccounts = accounts.data ?? []
-  const compatibleAccounts = (treasury.data ?? []).filter(account => account.currencyCode === (project.currencyCode || activeCompany?.functionalCurrencyCode))
-  return kind === 'expense' ? <GeneralExpenseModal companyId={project.companyId} initialProject={project}
+  const compatibleAccounts = (treasury.data ?? []).filter(account => account.currencyCode === (project?.currencyCode || activeCompany?.functionalCurrencyCode))
+  return kind === 'expense' ? <GeneralExpenseModal companyId={activeCompanyId!} initialProject={project} directDestination
     treasuryAccounts={treasury.data ?? []} expenseAccounts={glAccounts.filter(a => a.isPostable && a.accountType === 'EXPENSE')} onClose={onClose} /> :
-    <RemittanceModal companyId={project.companyId} initialProject={project} functionalCurrencyCode={activeCompany?.functionalCurrencyCode ?? ''}
-      treasuryAccounts={compatibleAccounts} counterAccounts={glAccounts.filter(a => a.isPostable && ['EQUITY', 'LIABILITY', 'REVENUE'].includes(a.accountType))} onClose={onClose} />
+    <RemittanceModal companyId={activeCompanyId!} initialProject={project} functionalCurrencyCode={activeCompany?.functionalCurrencyCode ?? ''}
+      treasuryAccounts={project ? compatibleAccounts : (treasury.data ?? [])} counterAccounts={glAccounts.filter(a => a.isPostable && ['EQUITY', 'LIABILITY', 'REVENUE'].includes(a.accountType))} onClose={onClose} />
 }
 const CREATE_TREASURY_ACCOUNT_ROLES = new Set(['Administrator', 'Finance Manager'])
 const TREASURY_KIND_LABELS: Record<TreasuryAccount['kind'], string> = {
@@ -770,12 +770,14 @@ function RemittanceModal({
 
 function GeneralExpenseModal({
   initialProject,
+  directDestination = false,
   companyId,
   treasuryAccounts,
   expenseAccounts,
   onClose,
 }: {
   initialProject?: Project
+  directDestination?: boolean
   companyId: string
   treasuryAccounts: TreasuryAccount[]
   expenseAccounts: { id: string; name: string }[]
@@ -870,7 +872,7 @@ function GeneralExpenseModal({
           })
         }}
       >
-        {initialProject ? (
+        {(initialProject || directDestination) ? (
           <Select name="projectId" label="Destino del gasto" value={scope === 'PROJECT' ? projectId : ''}
             onChange={event => {
               const next = event.target.value
