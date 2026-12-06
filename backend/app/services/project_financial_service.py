@@ -12,6 +12,7 @@ from app.models.accounting import (
     JournalLine,
 )
 from app.models.ar import CustomerInvoice
+from app.models.audit import AuditLog
 from app.models.chart_of_accounts import Account, ChartOfAccount
 from app.models.company import Company
 from app.models.contract_payment import (
@@ -266,6 +267,11 @@ def get_spending(db: Session, *, project_id: uuid.UUID,
         projects_query = projects_query.where(Project.id.in_(allowed_project_ids))
     projects = list(db.scalars(projects_query.order_by(Project.created_at)))
     ids = [p.id for p in projects]
+    history = select(AuditLog.entity_id.label('document_id'), AuditLog.after['paymentDetails'].label('details')).where(
+        AuditLog.company_id == project.company_id,
+        AuditLog.entity_type == 'accounting_document',
+        AuditLog.action == 'treasury.payment_details.complete',
+    ).subquery()
     costs = (
         select(AccountingDocument.id.label("id"), AccountingDocument.project_id.label("project_id"),
                AccountingDocument.document_number.label("document_number"),
@@ -273,11 +279,12 @@ def get_spending(db: Session, *, project_id: uuid.UUID,
                AccountingDocument.effective_date.label("effective_date"),
                AccountingDocument.description.label("description"), AccountingDocument.status.label("status"),
                func.sum(JournalLine.debit_amount - JournalLine.credit_amount).label("amount"),
-               func.max(JournalLine.extra_dimensions['s4pPayment']['beneficiaryName'].astext).label('beneficiary_name'),
-               func.max(JournalLine.extra_dimensions['s4pPayment']['paymentMethod'].astext).label('payment_method'),
-               func.max(JournalLine.extra_dimensions['s4pPayment']['reference'].astext).label('payment_reference'),
-               func.max(JournalLine.extra_dimensions['s4pPayment']['operationType'].astext).label('operation_type'))
+               func.max(func.coalesce(JournalLine.extra_dimensions['s4pPayment']['beneficiaryName'].astext, history.c.details['beneficiaryName'].astext)).label('beneficiary_name'),
+               func.max(func.coalesce(JournalLine.extra_dimensions['s4pPayment']['paymentMethod'].astext, history.c.details['paymentMethod'].astext)).label('payment_method'),
+               func.max(func.coalesce(JournalLine.extra_dimensions['s4pPayment']['reference'].astext, history.c.details['reference'].astext)).label('payment_reference'),
+               func.max(func.coalesce(JournalLine.extra_dimensions['s4pPayment']['operationType'].astext, history.c.details['operationType'].astext)).label('operation_type'))
         .join(JournalLine, JournalLine.accounting_document_id == AccountingDocument.id)
+        .outerjoin(history, history.c.document_id == AccountingDocument.id)
         .join(Account, Account.id == JournalLine.account_id)
         .join(ChartOfAccount, ChartOfAccount.id == Account.chart_of_account_id)
         .where(AccountingDocument.company_id == project.company_id,
