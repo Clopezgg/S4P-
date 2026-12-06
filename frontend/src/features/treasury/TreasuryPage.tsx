@@ -237,6 +237,7 @@ export function TreasuryPage() {
             Antes de mover dinero, configura cuentas contables registrables: una de Activo para el banco o caja, y otra de Patrimonio, Pasivo o Ingreso para el origen de la remesa. Después vincula la cuenta bancaria o de caja en Tesorería.
             La compañía y sus saldos deben ser reales; el sistema no crea movimientos de ejemplo.
           </p>
+          <InitialTreasurySetup companyId={activeCompanyId!} currencyCode={functionalCurrency ?? ''} />
           {glAccounts.length === 0 ? (
             <Button variant="secondary" onClick={() => navigate('/finanzas/contabilidad')}>
               Configurar plan de cuentas
@@ -369,6 +370,68 @@ export function TreasuryPage() {
 }
 
 
+// Explicit setup of real master data; never creates balances or journal entries.
+function InitialTreasurySetup({ companyId, currencyCode, onDone }: {
+  companyId: string; currencyCode: string; onDone?: () => void
+}) {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const permissions = new Set(user?.permissions ?? [])
+  const canSetup = ['accounting.account:create', 'treasury.account:create', 'accounting.account:read', 'treasury.account:read'].every(p => permissions.has(p))
+  const setup = useMutation({
+    mutationFn: async () => {
+      const existing = await masterDataService.listAccounts(companyId, { includeNonPostable: true })
+      const treasury = await treasuryService.listAccounts(companyId)
+      const definitions = [
+        { code: '1101', name: 'Caja y efectivo', accountType: 'ASSET' },
+        { code: '1102', name: 'Bancos', accountType: 'ASSET' },
+        { code: '2101', name: 'Préstamos y financiamiento', accountType: 'LIABILITY' },
+        { code: '3101', name: 'Aportes de capital', accountType: 'EQUITY' },
+        { code: '4101', name: 'Otros ingresos', accountType: 'REVENUE' },
+        { code: '5101', name: 'Gastos de materiales', accountType: 'EXPENSE' },
+        { code: '5102', name: 'Gastos de mano de obra y servicios', accountType: 'EXPENSE' },
+        { code: '5103', name: 'Gastos de transporte', accountType: 'EXPENSE' },
+        { code: '5104', name: 'Gastos generales', accountType: 'EXPENSE' },
+      ]
+      // Detect conflicts before making changes, including non-postable accounts.
+      for (const definition of definitions) {
+        const found = existing.find(account => account.code === definition.code)
+        if (found && (found.accountType !== definition.accountType || !found.isPostable || found.name !== definition.name)) {
+          throw new Error('La cuenta ' + definition.code + ' ya tiene otra configuración. Revisa el catálogo contable antes de continuar.')
+        }
+      }
+      for (const definition of definitions) {
+        if (!existing.some(account => account.code === definition.code)) {
+          existing.push(await masterDataService.createAccount({ companyId, ...definition, isPostable: true }))
+        }
+      }
+      // A general cash ledger is not a named bank account. No funds are assigned.
+      if (!treasury.some(account => account.currencyCode === currencyCode)) {
+        const cash = existing.find(account => account.code === '1101')!
+        if (treasury.some(account => account.glAccountId === cash.id)) {
+          throw new Error('Caja y efectivo ya está vinculada a otra moneda. Configura una cuenta específica.')
+        }
+        await treasuryService.createAccount({ companyId, name: 'Caja general', kind: 'CASH', currencyCode, glAccountId: cash.id })
+      }
+    },
+    onSettled: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['master-data', 'accounts', companyId] }),
+        queryClient.invalidateQueries({ queryKey: ['treasury', 'accounts', companyId] }),
+        queryClient.invalidateQueries({ queryKey: ['dashboard', 'summary'] }),
+      ])
+    },
+    onSuccess: () => onDone?.(),
+  })
+  if (!canSetup || !currencyCode) return <Link to="/finanzas/contabilidad">Configurar catálogo contable</Link>
+  return <div className="nx-treasury__form">
+    <p className="nx-field__hint">Crea las cuentas básicas de activo, patrimonio, ingresos y gastos, y una caja general en {currencyCode} si todavía no existe una cuenta de Tesorería en esa moneda. No crea remesas, gastos ni saldos iniciales.</p>
+    {setup.isError ? <p role="alert" className="nx-field__error">{(setup.error as Error).message}</p> : null}
+    {setup.isSuccess ? <p role="status">Cuentas básicas configuradas.</p> : null}
+    <Button type="button" disabled={setup.isPending || setup.isSuccess} loading={setup.isPending} onClick={() => setup.mutate()}>Configurar cuentas básicas</Button>
+  </div>
+}
+
 function TreasuryAccountModal({
   companyId,
   functionalCurrencyCode,
@@ -413,6 +476,7 @@ function TreasuryAccountModal({
           title="No hay cuentas contables disponibles"
           description="Crea primero una cuenta contable registrable de tipo Activo, como 1102 Bancos — HNL o 1101 Caja y efectivo. Las cuentas agrupadoras no pueden vincularse a Tesorería."
         />
+        <InitialTreasurySetup companyId={companyId} currencyCode={functionalCurrencyCode} onDone={onClose} />
       </Modal>
     )
   }
@@ -581,6 +645,7 @@ function RemittanceModal({
           title="Faltan cuentas para registrar la remesa"
           description="Configura una cuenta de Tesorería y una cuenta registrable de Patrimonio, Pasivo o Ingreso antes de continuar."
         />
+        <InitialTreasurySetup companyId={companyId} currencyCode={functionalCurrencyCode} onDone={onClose} />
       </Modal>
     )
   }
@@ -784,6 +849,7 @@ function GeneralExpenseModal({
   onClose: () => void
 }) {
   const queryClient = useQueryClient()
+  const { activeCompany } = useActiveCompany()
   const [scope, setScope] = useState<'GENERAL' | 'PROJECT'>(initialProject ? 'PROJECT' : 'GENERAL')
   const [projectId, setProjectId] = useState(initialProject?.id ?? '')
   const [treasuryAccountId, setTreasuryAccountId] = useState(treasuryAccounts[0]?.id ?? '')
@@ -838,6 +904,7 @@ function GeneralExpenseModal({
     return (
       <Modal open title="Registrar salida / gasto" onClose={onClose}>
         <EmptyState title="Falta una caja/banco o una cuenta de gasto" description="Primero configura una cuenta pagadora en la moneda del proyecto y una cuenta de gasto. Después podrás registrar el movimiento aquí." />
+        <InitialTreasurySetup companyId={companyId} currencyCode={initialProject?.currencyCode || activeCompany?.functionalCurrencyCode || ''} onDone={onClose} />
         <Link to="/finanzas/tesoreria">Configurar cuentas en Tesorería</Link>
       </Modal>
     )
