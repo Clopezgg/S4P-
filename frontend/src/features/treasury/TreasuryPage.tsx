@@ -859,7 +859,7 @@ function GeneralExpenseModal({
   const [beneficiaryName, setBeneficiaryName] = useState('')
   const [activity, setActivity] = useState('')
   const [operationType, setOperationType] = useState('DIRECT')
-  const [paymentMethod, setPaymentMethod] = useState('CASH')
+  const [paymentMethod, setPaymentMethod] = useState(treasuryAccounts[0]?.kind === 'BANK' ? 'TRANSFER' : 'CASH')
   const [reference, setReference] = useState('')
   const [observations, setObservations] = useState('')
   const [paymentFile, setPaymentFile] = useState<File | null>(null)
@@ -872,7 +872,8 @@ function GeneralExpenseModal({
   const grants = new Set(user?.permissions ?? [])
   const canVoucher = grants.has('treasury.voucher:read')
   const beneficiaries = useQuery({ queryKey: ['treasury','beneficiaries',companyId], queryFn: () => voucherService.listBeneficiaries(companyId), enabled: canVoucher })
-  const selectedBeneficiary = (beneficiaries.data ?? []).find(b => b.beneficiaryType + ':' + b.id === beneficiaryKey)
+  const beneficiaryOptions = Array.isArray(beneficiaries.data) ? beneficiaries.data : []
+  const selectedBeneficiary = beneficiaryOptions.find(b => b.beneficiaryType + ':' + b.id === beneficiaryKey)
   const actualName = selectedBeneficiary?.name || (beneficiaryType === 'CONSUMER' ? beneficiaryName.trim() || 'Consumidor final (comercio no identificado)' : beneficiaryName.trim())
   const [scope, setScope] = useState<'GENERAL' | 'PROJECT'>(initialProject ? 'PROJECT' : 'GENERAL')
   const [projectId, setProjectId] = useState(initialProject?.id ?? '')
@@ -903,14 +904,14 @@ function GeneralExpenseModal({
   const destination = projects.find(project => project.id === projectId)
   const referenceRequired = ['TRANSFER','DEPOSIT','CHECK','CARD'].includes(paymentMethod)
   const methodCompatible = paymentMethod === 'CASH' ? selectedTreasuryAccount?.kind === 'CASH' : referenceRequired ? selectedTreasuryAccount?.kind === 'BANK' : true
-  async function prepareReceipt(documentId: string) {
+  async function prepareReceipt(documentId: string, downloadPdf = true) {
     setReceiptBusy(true); setReceiptError('')
     try {
       if (paymentFile && !uploaded) {
         await documentService.uploadEvidence(companyId, paymentFile, 'PAYMENT_PROOF', 'ACCOUNTING_DOCUMENT', documentId)
         setUploaded(true)
       }
-      if (generateReceipt && canVoucher) {
+      if (downloadPdf && canVoucher) {
         const blob = await voucherService.download(documentId, {})
         const url = URL.createObjectURL(blob)
         const a = document.createElement('a'); a.href = url; a.download = 'S4P-Comprobante.pdf'; a.click()
@@ -934,7 +935,8 @@ function GeneralExpenseModal({
       queryClient.invalidateQueries({ queryKey: ['project'] })
       queryClient.invalidateQueries({ queryKey: ['dashboard', 'summary'] })
       setPostedId(saved.accountingDocumentId)
-      if (paymentFile || (generateReceipt && canVoucher)) void prepareReceipt(saved.accountingDocumentId)
+      if (generateReceipt && canVoucher) void prepareReceipt(saved.accountingDocumentId)
+      else if (paymentFile) void prepareReceipt(saved.accountingDocumentId, false)
     },
     onError: (error: unknown) => {
       if (error instanceof ApiError && error.code === 'NXR-CONTRACT-GUARD-001') {
@@ -1026,7 +1028,7 @@ function GeneralExpenseModal({
         <p className="nx-field__hint">Para anticipos a proveedores, activos o cuotas de contratos, usa el flujo correspondiente en Contratos y pagos.</p>
         {canVoucher ? <><Select label="Beneficiario registrado" value={beneficiaryKey} onChange={e => setBeneficiaryKey(e.target.value)}>
           <option value="">Seleccionar o indicar beneficiario ocasional</option>
-          {(beneficiaries.data ?? []).map(b => <option key={b.beneficiaryType + ':' + b.id} value={b.beneficiaryType + ':' + b.id}>{b.name} · {b.beneficiaryType}</option>)}
+          {beneficiaryOptions.map(b => <option key={b.beneficiaryType + ':' + b.id} value={b.beneficiaryType + ':' + b.id}>{b.name} · {b.beneficiaryType}</option>)}
         </Select><BeneficiaryQuickCreate companyId={companyId} onCreated={setBeneficiaryKey} /></> : null}
         {!beneficiaryKey ? <>
           <Select label="Tipo de beneficiario" value={beneficiaryType} onChange={e => setBeneficiaryType(e.target.value)}>
