@@ -1328,3 +1328,41 @@ def test_voucher_pdf_embeds_qr_verification_url_and_the_token_resolves(client):
     # Token inválido -> 404 humano.
     bad = client.get("/api/verificar/comprobante/no-existe-este-token")
     assert bad.status_code == 404
+
+
+def test_payment_details_are_saved_and_receipt_uses_original_beneficiary(client):
+    login_admin(client)
+    company, cash, expense_gl, _, _ = _setup(client)
+    payload = {
+        "companyId": company["id"],
+        "treasuryAccountId": cash["id"],
+        "expenseAccountId": expense_gl["id"],
+        "category": "materiales",
+        "amount": "45.00",
+        "currencyCode": "HNL",
+        "expenseDate": "2026-01-15",
+        "description": "Fabricación QA",
+        "paymentDetails": {
+            "beneficiaryType": "PERSON",
+            "beneficiaryName": "Beneficiario original QA",
+            "activity": "Herrería",
+            "operationType": "PARTIAL",
+            "paymentMethod": "CASH",
+            "reference": "REC-QA-45",
+        },
+    }
+    created = client.post("/api/treasury/general-expenses", json=payload)
+    assert created.status_code == 201, created.text
+    doc_id = created.json()["accountingDocumentId"]
+    pdf = client.get(f"/api/treasury/vouchers/{doc_id}?beneficiary=NombreIncorrecto&paymentMethod=TRANSFER")
+    assert pdf.status_code == 200, pdf.text
+    assert pdf.content.startswith(b"%PDF")
+    output = pdf.content.decode("latin-1")
+    assert "Beneficiario original QA" in output
+    assert "NombreIncorrecto" not in output
+    assert "REC-QA-45" in output
+    assert "ACUSE DE RECEPCI" in output
+    # Method/account mismatch is rejected by the real service.
+    payload["paymentDetails"]["paymentMethod"] = "TRANSFER"
+    rejected = client.post("/api/treasury/general-expenses", json=payload)
+    assert rejected.status_code == 422, rejected.text
