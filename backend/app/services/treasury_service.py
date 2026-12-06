@@ -290,6 +290,7 @@ def register_general_expense(
     description: str,
     acknowledge_contractual_conflict: bool = False,
     contractual_conflict_reason: str | None = None,
+    payment_details: dict | None = None,
     commit: bool = True,
 ) -> GeneralExpense:
     """Salida inmediata de Tesorería. Puede ser GENERAL (sin proyecto) o
@@ -358,6 +359,16 @@ def register_general_expense(
             "(anularía el movimiento neto del gasto)"
         )
 
+    if payment_details:
+        method = payment_details['paymentMethod']
+        if method == 'CASH' and treasury_account.kind != 'CASH':
+            raise InvalidFinancialReferenceError('El efectivo requiere una cuenta de caja.')
+        if method in ('TRANSFER', 'DEPOSIT', 'CHECK', 'CARD'):
+            if treasury_account.kind != 'BANK':
+                raise InvalidFinancialReferenceError('Selecciona una cuenta bancaria para este método de pago.')
+            if not (payment_details.get('reference') or '').strip():
+                raise InvalidFinancialReferenceError('La referencia de pago es obligatoria.')
+
     document = posting_service.post_manual(
         db,
         company_id=company_id,
@@ -372,6 +383,7 @@ def register_general_expense(
                 debit_amount=amount,
                 project_id=project_id,
                 description=description,
+                extra_dimensions={'s4pPayment': payment_details} if payment_details else None,
             ),
             JournalLineInput(
                 account_id=treasury_account.gl_account_id, credit_amount=amount, description=description
