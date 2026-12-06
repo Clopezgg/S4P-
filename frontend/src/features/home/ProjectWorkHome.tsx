@@ -164,11 +164,12 @@ export function ProjectWorkHome({ projectId }: { projectId: string }) {
     {canActivate ? <Card title="Preparar el proyecto para operar"><p>El proyecto está {lifecycle.data?.currentStatusLabel.toLowerCase()}. Puedes activarlo sin configurar contratos ni fases WBS.</p><Button loading={activate.isPending} onClick={() => activate.mutate()}>Activar proyecto</Button>{activate.error ? <p role="alert">{activate.error.message}</p> : null}</Card> : null}
     <section className="nx-home__grid nx-work-summary" aria-label="Resumen de gastos de la obra">
       <StatCard label="Todos los gastos de esta obra" value={formatMoney(data.totalExpenses, data.currencyCode)} />
+      {data.totalPaid != null ? <StatCard label="Pagos vigentes de esta obra" value={formatMoney(data.totalPaid, data.currencyCode)} /> : null}
       <StatCard label="Remesas identificadas para esta obra" value={data.totalRemittances === null ? 'Sin permiso de consulta' : formatMoney(data.totalRemittances, data.currencyCode)} />
       <StatCard label="Trabajos vinculados" value={data.projects.filter(row => row.id !== projectId).length} />
       {isFiltered ? <StatCard label="Gastos con filtros" value={formatMoney(data.filteredTotalExpenses, data.currencyCode)} /> : null}
     </section>
-    <p className="nx-field__hint">Las remesas identifican aportes para la obra. El dinero disponible permanece en caja o banco y se consulta en Tesorería.</p>
+    <p className="nx-field__hint">Los gastos reconocidos y los pagos de caja son indicadores diferentes: un anticipo o un activo puede implicar un pago sin ser un gasto. No los sumes entre sí. Las remesas identifican aportes; el dinero disponible se consulta en Tesorería.</p>
     {data.scopeLimited ? <p className="nx-field__hint">El resumen incluye únicamente los proyectos y trabajos a los que tienes acceso.</p> : null}
     <Card title="Trabajos de esta obra">
       <p>Cada trabajo conserva su propio detalle. El total de la obra los suma una sola vez.</p>
