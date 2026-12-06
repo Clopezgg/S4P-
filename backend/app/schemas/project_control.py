@@ -381,6 +381,7 @@ class ProjectSpendingResponse(CamelModel):
     project_id: uuid.UUID
     currency_code: str
     total_expenses: Decimal
+    total_paid: Decimal | None = None
     total_remittances: Decimal | None
     scope_limited: bool
     expense_count: int
