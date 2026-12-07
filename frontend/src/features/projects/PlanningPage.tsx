@@ -1,3 +1,4 @@
+import { SignatureSchedule } from './SignatureSchedule'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Button, Card, EmptyState, ErrorState, Input, LoadingState, Modal, Select, Table, type TableColumn } from '../../design-system'
@@ -40,6 +41,7 @@ export function PlanningPage() {
       {projects.isLoading ? <LoadingState label="Cargando proyectos…" /> : projects.isError ? <ErrorState onRetry={() => projects.refetch()} /> : <Select label="Proyecto" value={projectId} onChange={(event) => setProjectId(event.target.value)}><option value="">Selecciona un proyecto</option>{(projects.data ?? []).map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</Select>}
     </Card>
     {projectId ? <>
+      <Card title="Cronograma del proyecto">{tasks.isLoading ? <LoadingState label="Cargando cronograma…" /> : tasks.isError ? <ErrorState onRetry={() => tasks.refetch()} /> : <SignatureSchedule tasks={tasks.data ?? []}/>}</Card>
       <Card title="Tareas"><div className="nx-page__header"><span /><Button onClick={() => setTaskOpen(true)}>Nueva tarea</Button></div>{tasks.isLoading ? <LoadingState label="Cargando tareas…" /> : tasks.isError ? <ErrorState onRetry={() => tasks.refetch()} /> : <Table columns={taskColumns} rows={tasks.data ?? []} getRowKey={(row) => row.id} emptyMessage="Sin tareas registradas." />}</Card>
       <Card title="Hitos"><div className="nx-page__header"><span /><Button onClick={() => setMilestoneOpen(true)}>Nuevo hito</Button></div>{milestones.isLoading ? <LoadingState label="Cargando hitos…" /> : milestones.isError ? <ErrorState onRetry={() => milestones.refetch()} /> : <Table columns={milestoneColumns} rows={milestones.data ?? []} getRowKey={(row) => row.id} emptyMessage="Sin hitos registrados." />}</Card>
     </> : <EmptyState title="Selecciona un proyecto" description="Elige un proyecto para consultar o registrar su planeación." />}
