@@ -255,8 +255,8 @@ def work_agreement(db: Session, project) -> dict | None:
 
 def work_settlement(db: Session, project, currency: str, paid: Decimal) -> dict | None:
     """Technical state and financial settlement are separate; unknown is never zero."""
-    from app.services.project_close_blockers import check_close_blockers
     from app.models.project import Project
+    from app.services.project_close_blockers import check_close_blockers
     if not project.parent_project_id:
         return None
     if db.scalar(select(Project.id).where(Project.parent_project_id == project.id).limit(1)):
