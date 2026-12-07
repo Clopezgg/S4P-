@@ -97,7 +97,7 @@ test('obra y trabajos: gastos y remesas reales sin mezclar Otros', async ({ page
   await dialog.getByLabel('Descripción').fill('Gasto del techo')
   await dialog.getByLabel('Monto (HNL)', { exact: true }).fill('40')
   await dialog.getByRole('button', { name: 'Registrar salida', exact: true }).click()
-  await page.getByRole('dialog', { name: 'Pago contabilizado' }).getByRole('button', { name: 'Cerrar', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Pago contabilizado' }).getByRole('button', { name: 'Finalizar', exact: true }).click()
   await expect(dialog).not.toBeVisible()
   await page.getByRole('button', { name: 'Ver toda la obra: Casa residencial', exact: true }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Casa residencial', exact: true })).toBeVisible()
@@ -113,7 +113,7 @@ test('obra y trabajos: gastos y remesas reales sin mezclar Otros', async ({ page
     await dialog.getByLabel('Descripción').fill(`Gasto casa ${width}`)
     await dialog.getByLabel('Monto (HNL)', { exact: true }).fill('1')
     await dialog.getByRole('button', { name: 'Registrar salida', exact: true }).click()
-    await page.getByRole('dialog', { name: 'Pago contabilizado' }).getByRole('button', { name: 'Cerrar', exact: true }).click()
+    await page.getByRole('dialog', { name: 'Pago contabilizado' }).getByRole('button', { name: 'Finalizar', exact: true }).click()
     await expect(dialog).not.toBeVisible()
     expectedExpenses += 1
     await expect(page.locator('.nx-stat-card').filter({ hasText: 'Todos los gastos de esta obra' }).locator('.nx-stat-card__value')).toContainText(`${expectedExpenses}.00`)
