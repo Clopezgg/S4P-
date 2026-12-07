@@ -1,3 +1,4 @@
+import { SignatureRecordWorkspace, SignatureFacts } from '../../components/SignatureRecordWorkspace'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import {
@@ -37,6 +38,7 @@ export function SuppliersPage() {
   const handleMutationError = useMutationError()
   const [modalOpen, setModalOpen] = useState(false)
   const [selected, setSelected] = useState<Supplier | null>(null)
+  const [inspectId, setInspectId] = useState<string | null>(null)
   const [filterRole, setFilterRole] = useState('')
   const [showArchived, setShowArchived] = useState(false)
   const [form, setForm] = useState({
@@ -92,8 +94,9 @@ export function SuppliersPage() {
     return list
   }, [suppliersQuery.data, showArchived, filterRole])
 
+  const inspected = rows.find(row => row.id === inspectId && row.companyId === activeCompanyId)
   const columns: TableColumn<Supplier>[] = [
-    { key: 'legalName', header: 'Razón social / Nombre', render: (row) => row.legalName },
+    { key: 'legalName', header: 'Razón social / Nombre', render: (row) => <button type="button" className="nx-signature-record-link" onClick={() => setInspectId(row.id)}>{row.legalName}</button> },
     { key: 'tradeName', header: 'Nombre comercial', render: (row) => row.tradeName ?? '—' },
     { key: 'partyRole', header: 'Tipo', render: (row) => <Badge tone="neutral">{supplierPartyRoleLabel(row.partyRole)}</Badge> },
     { key: 'taxId', header: 'RTN / ID', render: (row) => row.taxId ?? '—' },
@@ -148,6 +151,7 @@ export function SuppliersPage() {
         </div>
       </FilterBar>
 
+      <SignatureRecordWorkspace title="Expediente del tercero" onClose={() => setInspectId(null)} selected={inspected ? <><h3>{inspected.legalName}</h3><Badge tone={STATUS_TONE[inspected.status] ?? 'neutral'}>{supplierStatusLabel(inspected.status)}</Badge><SignatureFacts items={[{label:'Nombre comercial',value:inspected.tradeName},{label:'Tipo',value:supplierPartyRoleLabel(inspected.partyRole)},{label:'Contacto',value:inspected.contactName},{label:'Teléfono',value:inspected.phone},{label:'Ubicación',value:[inspected.addressLine1,inspected.city,inspected.stateDepartment,inspected.country].filter(Boolean).join(', ') || inspected.address}]} /><Button variant="secondary" onClick={() => setSelected(inspected)}>Abrir expediente y editar</Button></> : undefined}>
       <Card>
         {suppliersQuery.isLoading ? (
           <LoadingState label="Cargando…" />
@@ -162,6 +166,7 @@ export function SuppliersPage() {
           />
         )}
       </Card>
+      </SignatureRecordWorkspace>
 
       <Modal open={modalOpen} title="Nuevo proveedor / contratista" onClose={() => setModalOpen(false)}>
         <form

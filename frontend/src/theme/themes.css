@@ -1715,3 +1715,22 @@
  :root:is([data-nx-theme='s4p-horizon-light'],[data-nx-theme='s4p-dark']) body .nx-tabs__tab{white-space:nowrap;min-height:44px}
 }
 @media(prefers-reduced-motion:reduce){:root:is([data-nx-theme='s4p-horizon-light'],[data-nx-theme='s4p-dark']) body :is(.nx-card,.nx-button,.nx-sidebar__link,.nx-home__quick-link){transition:none}}
+
+/* Record list + contextual inspector: real data, same mutation forms and tables. */
+.nx-signature-record-workspace{display:grid;grid-template-columns:minmax(0,1fr) minmax(235px,27%);gap:14px;align-items:start}
+.nx-signature-record-workspace__main{min-width:0}
+.nx-signature-record-workspace__inspector{background:var(--nx-color-surface);border:1px solid var(--nx-color-border);border-radius:9px;padding:16px;min-width:0;overflow-wrap:anywhere}
+.nx-signature-record-workspace__inspector header{display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid var(--nx-color-border);padding-bottom:10px;margin-bottom:14px}
+.nx-signature-record-workspace__inspector h2{font-size:14px;margin:0}
+.nx-signature-record-workspace__inspector h3{font-family:Georgia,serif;font-size:21px;line-height:1.2;margin:0 0 10px}
+.nx-signature-record-workspace__inspector p{font-size:13px;color:var(--nx-color-text-muted)}
+.nx-signature-record-workspace__inspector .nx-button{margin-top:10px}
+.nx-signature-facts{display:grid;gap:9px;margin:16px 0}
+.nx-signature-facts>div{display:flex;align-items:baseline;justify-content:space-between;gap:10px;border-bottom:1px solid var(--nx-color-border);padding-bottom:8px;font-size:12px}
+.nx-signature-facts dt{color:var(--nx-color-text-muted)}
+.nx-signature-facts dd{text-align:right;font-weight:600;margin:0;max-width:60%;font-variant-numeric:tabular-nums}
+.nx-signature-record-link{border:0;padding:4px 0;background:none;color:var(--nx-color-accent);font:inherit;font-weight:600;text-align:left;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.nx-signature-record-link:focus-visible{outline:2px solid var(--nx-color-accent);outline-offset:3px}
+.nx-signature-record-workspace__inspector .nx-signature-file-preview{width:100%;max-width:100%;min-height:160px;border:1px solid var(--nx-color-border);border-radius:5px;object-fit:contain}
+@media(max-width:1050px){.nx-signature-record-workspace{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:768px){.nx-signature-record-link{min-height:44px}}

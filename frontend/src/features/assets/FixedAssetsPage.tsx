@@ -1,3 +1,4 @@
+import { SignatureRecordWorkspace, SignatureFacts } from '../../components/SignatureRecordWorkspace'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import {
@@ -33,6 +34,7 @@ export function FixedAssetsPage() {
   const { activeCompanyId, activeCompany, isLoading: loadingCompanies } = useActiveCompany()
   const queryClient = useQueryClient()
   const [modalOpen, setModalOpen] = useState(false)
+  const [inspectId, setInspectId] = useState<string | null>(null)
   const [depreciationAsset, setDepreciationAsset] = useState<FixedAsset | null>(null)
   const [disposalAsset, setDisposalAsset] = useState<FixedAsset | null>(null)
 
@@ -155,7 +157,7 @@ export function FixedAssetsPage() {
   })
 
   const columns: TableColumn<FixedAsset>[] = [
-    { key: 'name', header: 'Activo', render: (row) => row.name },
+    { key: 'name', header: 'Activo', render: (row) => <button type="button" className="nx-signature-record-link" onClick={() => setInspectId(row.id)}>{row.name}</button> },
     { key: 'category', header: 'Categoría', render: (row) => row.category },
     { key: 'cost', header: 'Costo', render: (row) => `${row.currencyCode} ${row.cost}` },
     {
@@ -197,6 +199,7 @@ export function FixedAssetsPage() {
     )
   }
 
+  const inspected = (assetsQuery.data ?? []).find(row => row.id === inspectId && row.companyId === activeCompanyId)
   const expenseAccounts = (accountsQuery.data ?? []).filter((a) => a.accountType === 'EXPENSE')
   const assetAccounts = (accountsQuery.data ?? []).filter((a) => a.accountType === 'ASSET')
   const capitalizableInvoices = (invoicesQuery.data ?? []).filter(
@@ -213,6 +216,7 @@ export function FixedAssetsPage() {
         <Button onClick={() => setModalOpen(true)}>Nuevo activo</Button>
       </header>
 
+      <SignatureRecordWorkspace title="Expediente del activo" onClose={() => setInspectId(null)} selected={inspected ? <><h3>{inspected.name}</h3><Badge tone={STATUS_TONE[inspected.status]}>{inspected.status}</Badge><SignatureFacts items={[{label:'Categoría',value:inspected.category},{label:'Costo de adquisición',value:inspected.currencyCode+' '+inspected.cost},{label:'Fecha de adquisición',value:inspected.acquisitionDate},{label:'Vida útil (meses)',value:inspected.usefulLifeMonths},{label:'Valor de rescate',value:inspected.currencyCode+' '+inspected.salvageValue},{label:'Ubicación',value:inspected.location},{label:'Responsable',value:inspected.responsible},{label:'Ámbito',value:inspected.scope}]} /><Button variant="secondary" onClick={() => setDepreciationAsset(inspected)}>Consultar depreciación</Button></> : undefined}>
       <Card>
         {assetsQuery.isLoading ? (
           <LoadingState label="Cargando activos…" />
@@ -227,6 +231,7 @@ export function FixedAssetsPage() {
           />
         )}
       </Card>
+      </SignatureRecordWorkspace>
 
       <Modal open={modalOpen} title="Nuevo activo fijo" onClose={() => setModalOpen(false)}>
         <form
