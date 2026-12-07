@@ -99,3 +99,65 @@
 @media (max-width: 560px) {
   .nx-object-header { position: static; }
 }
+
+/* SIGNATURE dossier: real records, flexible central workspace and inspector. */
+.nx-signature-project .nx-object-header{position:static;box-shadow:none}
+.nx-signature-project .nx-signature-project-title{font-family:Georgia,'Times New Roman',serif;font-size:clamp(26px,2.4vw,36px);line-height:1.15;letter-spacing:-.035em}
+.nx-signature-project .nx-object-header__eyebrow{text-transform:none;letter-spacing:0;font-weight:500}
+.nx-signature-dossier{display:grid;grid-template-columns:minmax(0,1fr) minmax(235px,28%);gap:16px;align-items:start}
+.nx-signature-dossier__main,.nx-signature-inspector{min-width:0;display:flex;flex-direction:column;gap:12px}
+.nx-signature-progress-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;padding:12px 0 18px;border-bottom:1px solid var(--nx-color-border)}
+.nx-signature-progress{display:flex;flex-direction:column;gap:7px;min-width:0}
+.nx-signature-progress+ .nx-signature-progress{border-left:1px solid var(--nx-color-border);padding-left:18px}
+.nx-signature-progress strong{font:700 30px/1 Georgia,serif;font-variant-numeric:tabular-nums}
+.nx-signature-progress small,.nx-signature-panel small{color:var(--nx-color-text-muted);font-size:11px;display:block;overflow-wrap:anywhere}
+.nx-signature-progress progress{width:100%;height:8px;appearance:none;border:0;border-radius:20px;overflow:hidden;background:var(--nx-color-border);accent-color:var(--nx-color-accent)}
+.nx-signature-progress progress::-webkit-progress-bar{background:var(--nx-color-border)}
+.nx-signature-progress progress::-webkit-progress-value{background:var(--nx-color-accent);border-radius:20px}
+.nx-signature-progress progress::-moz-progress-bar{background:var(--nx-color-accent)}
+.nx-signature-dossier__grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.nx-signature-panel{background:var(--nx-color-surface);border:1px solid var(--nx-color-border);border-radius:9px;padding:14px;min-width:0;overflow-wrap:anywhere}
+.nx-signature-panel header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:14px}
+.nx-signature-panel h2{font-size:14px;line-height:1.35;margin:0;font-weight:700}
+.nx-signature-panel header a{font-size:11px;white-space:nowrap}
+.nx-signature-panel p{font-size:12px;color:var(--nx-color-text-muted)}
+.nx-signature-panel dl{margin:0 0 12px;display:grid;gap:9px}
+.nx-signature-panel dl>div{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:12px}
+.nx-signature-panel dt{color:var(--nx-color-text-muted)}
+.nx-signature-panel dd{margin:0;font-weight:650;text-align:right;font-variant-numeric:tabular-nums}
+.nx-signature-timeline{list-style:none;padding:0;margin:0}
+.nx-signature-timeline li{display:grid;grid-template-columns:13px minmax(0,1fr) auto;gap:8px;padding:9px 0;position:relative;font-size:12px}
+.nx-signature-timeline li:not(:last-child)::after{content:'';position:absolute;left:5px;top:21px;bottom:-9px;border-left:1px solid var(--nx-color-border-strong)}
+.nx-signature-timeline__dot{width:11px;height:11px;border-radius:50%;border:1px solid var(--nx-color-accent);background:var(--nx-color-surface);z-index:1;margin-top:3px}
+.nx-signature-timeline .is-achieved .nx-signature-timeline__dot{background:var(--nx-color-accent)}
+.nx-signature-timeline time{font-size:10px;color:var(--nx-color-text-muted)}
+.nx-signature-table-scroll{overflow:auto;max-width:100%;margin-bottom:8px}
+.nx-signature-panel table{width:100%;border-collapse:collapse;font-size:11px;font-variant-numeric:tabular-nums}
+.nx-signature-panel th,.nx-signature-panel td{text-align:left;padding:7px 4px;border-bottom:1px solid var(--nx-color-border);vertical-align:top}
+.nx-signature-panel th:last-child,.nx-signature-panel td:last-child{text-align:right;white-space:nowrap}
+.nx-signature-panel th{color:var(--nx-color-text-muted);font-weight:600}
+.nx-signature-document-list button{width:100%;display:flex;align-items:center;gap:8px;padding:9px 4px;border:0;border-bottom:1px solid var(--nx-color-border);background:transparent;color:var(--nx-color-text);text-align:left;cursor:pointer}
+.nx-signature-document-list button>span:nth-child(2){flex:1;min-width:0}
+.nx-signature-document-list button[aria-pressed=true]{background:var(--nx-table-row-hover)}
+.nx-signature-related{padding:7px 0;border-bottom:1px solid var(--nx-color-border);margin-bottom:8px}
+.nx-signature-action{display:block;padding:9px;background:var(--nx-table-row-hover);border-radius:6px;text-align:center;font-weight:650}
+.nx-signature-paper{display:grid;gap:10px;justify-items:center;background:var(--nx-color-surface-sunken);border:1px solid var(--nx-color-border);border-radius:6px;padding:20px 10px;margin-bottom:14px;text-align:center}
+.nx-signature-dismiss{border:0;background:none;color:inherit;font-size:20px;cursor:pointer}
+@media(max-width:1300px){.nx-signature-dossier__grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:900px){.nx-signature-dossier{grid-template-columns:minmax(0,1fr)}.nx-signature-inspector{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}}
+@media(max-width:480px){.nx-signature-progress-row{gap:10px}.nx-signature-progress+ .nx-signature-progress{padding-left:10px}.nx-signature-progress strong{font-size:24px}}
+
+.nx-signature-contract-workspace{display:grid;grid-template-columns:minmax(170px,20%) minmax(0,1fr) minmax(200px,23%);gap:12px;align-items:start;margin-top:16px}
+.nx-signature-contract-detail{min-width:0}
+.nx-signature-contract-list button{display:flex;flex-direction:column;gap:6px;text-align:left;padding:11px 8px;width:100%;border:0;border-bottom:1px solid var(--nx-color-border);background:transparent;color:var(--nx-color-text);cursor:pointer;border-radius:5px}
+.nx-signature-contract-list button[aria-pressed=true]{background:var(--nx-table-row-hover);border-left:3px solid var(--nx-color-accent)}
+.nx-signature-contract-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:12px 0;border-block:1px solid var(--nx-color-border);margin:12px 0}
+.nx-signature-contract-metrics div{display:grid;gap:5px}
+.nx-signature-contract-metrics small{color:var(--nx-color-text-muted)}
+.nx-signature-contract-metrics strong{font-size:clamp(13px,1.2vw,20px);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.nx-signature-paid{color:var(--nx-color-positive)}
+.nx-signature-inline{background:none;border:0;color:var(--nx-color-accent);font:inherit;text-decoration:underline;cursor:pointer}
+@media(max-width:1300px){.nx-signature-contract-workspace{grid-template-columns:minmax(160px,23%) minmax(0,1fr)}.nx-signature-contract-inspector{grid-column:2}}
+@media(max-width:800px){.nx-signature-contract-workspace{grid-template-columns:minmax(0,1fr)}.nx-signature-contract-inspector{grid-column:1}.nx-signature-contract-list{max-height:300px;overflow:auto}}
+
+.nx-signature-file-preview{display:block;width:100%;max-height:480px;min-height:160px;object-fit:contain;border:1px solid var(--nx-color-border);border-radius:6px;background:var(--nx-color-surface);margin:10px 0}.nx-signature-panel iframe.nx-signature-file-preview{height:340px}

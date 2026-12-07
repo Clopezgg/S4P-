@@ -60,6 +60,7 @@ export function Topbar({ onOpenNav }: TopbarProps) {
 
   return (
     <header className="nx-topbar" aria-label={activeFamily === 'sap-gui' ? 'Barra de herramientas SAP GUI' : undefined}>
+      <div className="nx-signature-wordmark" aria-label="S4P Signature"><strong>S4P<span>.</span></strong><span>SIGNATURE</span></div>
       <div className="nx-topbar__left">
         <IconButton
           label="Abrir navegación"
@@ -125,6 +126,9 @@ export function Topbar({ onOpenNav }: TopbarProps) {
       </div>
 
       <div className="nx-topbar__right">
+        <button type="button" className="nx-signature-search" aria-label="Búsqueda global" onClick={() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true }))}>
+          <Icon name="search" /><span>Buscar en S4P…</span><kbd>⌘ K</kbd>
+        </button>
         <EditAccessControl />
         <Tooltip label="Búsqueda global (Cmd/Ctrl + K)">
           <IconButton
