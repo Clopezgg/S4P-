@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { Badge, Button, Icon } from '../../design-system'
@@ -9,6 +9,35 @@ import { contractPaymentService } from '../../services/contractPaymentService'
 import type { Project, ProjectFinancialSummary } from '../../types/project'
 import type { Document } from '../../types/document'
 import { formatMoney } from '../../utils/currency'
+
+function AuthorizedDocumentPreview({ evidenceId, title }: { evidenceId: string; title: string }) {
+  const [preview, setPreview] = useState<{ url: string; mime: string } | null>(null)
+  const [state, setState] = useState<'idle' | 'loading' | 'unsupported' | 'error'>('idle')
+  useEffect(() => {
+    if (state !== 'loading') return
+    let disposed = false
+    let objectUrl: string | undefined
+    void documentService.downloadEvidence(evidenceId).then(({ blob }) => {
+      if (disposed) return
+      const mime = blob.type.toLowerCase().split(';')[0]
+      // Never render uploaded HTML, SVG, script or unknown content in the app.
+      if (!['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(mime)) {
+        setState('unsupported')
+        return
+      }
+      objectUrl = URL.createObjectURL(blob)
+      setPreview({ url: objectUrl, mime })
+    }).catch(() => { if (!disposed) setState('error') })
+    return () => { disposed = true; if (objectUrl) URL.revokeObjectURL(objectUrl) }
+  }, [evidenceId, state])
+  if (preview) return preview.mime === 'application/pdf'
+    ? <iframe className="nx-signature-file-preview" src={preview.url} title={'Vista previa: ' + title} sandbox="" />
+    : <img className="nx-signature-file-preview" src={preview.url} alt={title} />
+  return <div>
+    {state === 'loading' ? <p role="status">Abriendo documento…</p> : state === 'unsupported' ? <p>Formato sin vista previa segura. Utiliza Descargar.</p> : state === 'error' ? <p role="alert">No se pudo abrir el documento.</p> : null}
+    {state !== 'loading' && state !== 'unsupported' ? <Button variant="secondary" onClick={() => setState('loading')}>Ver documento</Button> : null}
+  </div>
+}
 
 function Progress({ label, value, description }: { label: string; value: number | null; description: string }) {
   const valid = value !== null && Number.isFinite(value)
@@ -79,7 +108,7 @@ export function SignatureProjectOverview({ project, summary, currency, managerNa
       {canLedger ? <section className="nx-signature-panel"><header><h2>Contratos de ejecución</h2></header>{ledger.isError ? <p>No disponible.</p> : entries.slice(0,3).map(e => <div className="nx-signature-related" key={e.scheduleId}><strong>{e.supplierLegalName ?? e.contractNumber}</strong><small>{e.contractNumber} · {cash(e.contractValue)}</small></div>)}<dl><div><dt>Valor contratado</dt><dd>{cash(summary?.executionContractValue)}</dd></div><div><dt>Moneda</dt><dd>{currency}</dd></div></dl><Link to="/finanzas/libro-contractual" onClick={onActivate}>Abrir libro contractual</Link></section> : null}
       <section className="nx-signature-panel"><header><h2>Pagos del proyecto</h2></header><dl><div><dt>Total contractual pagado</dt><dd>{cash(summary?.executionContractPaid)}</dd></div><div><dt>Saldo contractual</dt><dd>{cash(summary?.executionContractBalance)}</dd></div><div><dt>Costo real contable</dt><dd>{cash(summary?.actualCost)}</dd></div></dl>{canLedger ? <Link className="nx-signature-action" to="/finanzas/libro-contractual" onClick={onActivate}>Gestionar pagos</Link> : null}</section>
       <section className="nx-signature-panel"><header><h2>Responsable y ubicación</h2></header><strong>{managerName}</strong><p>{locationText}</p><small>{project.code ?? 'Sin código'}</small></section>
-      {activeDoc ? <section className="nx-signature-panel"><header><h2>Documento</h2><button type="button" className="nx-signature-dismiss" aria-label="Cerrar documento" onClick={() => setSelected(null)}>×</button></header><div className="nx-signature-paper"><Icon name="file"/><strong>{activeDoc.title}</strong><small>{activeDoc.description ?? activeDoc.category}</small></div><dl><div><dt>Estado</dt><dd><Badge>{activeDoc.status === 'ACTIVE' ? 'Activo' : 'Archivado'}</Badge></dd></div><div><dt>Versión</dt><dd>{activeDoc.currentVersion?.versionNumber ?? '—'}</dd></div></dl>{activeDoc.currentVersion && canEvidence ? <Button variant="secondary" onClick={() => void download(activeDoc)}>Descargar documento</Button> : null}{downloadError ? <p role="alert">No se pudo descargar el documento.</p> : null}</section> : null}
+      {activeDoc ? <section className="nx-signature-panel"><header><h2>Documento</h2><button type="button" className="nx-signature-dismiss" aria-label="Cerrar documento" onClick={() => setSelected(null)}>×</button></header><div className="nx-signature-paper"><Icon name="file"/><strong>{activeDoc.title}</strong><small>{activeDoc.description ?? activeDoc.category}</small></div><dl><div><dt>Estado</dt><dd><Badge>{activeDoc.status === 'ACTIVE' ? 'Activo' : 'Archivado'}</Badge></dd></div><div><dt>Versión</dt><dd>{activeDoc.currentVersion?.versionNumber ?? '—'}</dd></div></dl>{activeDoc.currentVersion && canEvidence ? <><AuthorizedDocumentPreview key={activeDoc.currentVersion.evidenceId} evidenceId={activeDoc.currentVersion.evidenceId} title={activeDoc.title} /><Button variant="secondary" onClick={() => void download(activeDoc)}>Descargar documento</Button></> : null}{downloadError ? <p role="alert">No se pudo descargar el documento.</p> : null}</section> : null}
     </aside>
   </div>
 }

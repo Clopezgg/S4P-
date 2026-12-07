@@ -8,3 +8,5 @@ Reference: combined image of project dossier, contract list, timeline, payment t
 The document inspector in the initial implementation shows real document metadata and download only; it is not an inline PDF preview. Contract allocations are not unique payment counts. Other modules continue using existing components. No completion claim without evidence.
 
 Second increment: master/detail contractual ledger retains invoice preparation, payment and bank-reference editing actions; selection uses actual contract and allocation identifiers. Corrected ApiDownload destructuring after CI TypeScript error. Inline receipt preview still requires an authorized exact voucher/evidence link; do not fabricate it.
+
+Third increment: explicit authorized preview of stored PDF/raster evidence in project inspector, never render HTML/SVG/unknown types, revoke blob URLs on unmount, stable accessible search and rail labels, palette contrast regression. This does not certify browser PDF rendering nor link receipts not already tied to a real evidence record.

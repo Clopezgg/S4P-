@@ -218,7 +218,17 @@ describe('Enterprise Theme Architecture (§8-§11, §20)', () => {
     }
   })
 
-  it('el default sigue siendo S4P Horizon y es el primer preset', () => {
+  it('Signature preserves the stable theme ID and the approved accessible jade palette', () => {
+    const preset = getThemePreset(DEFAULT_THEME_ID)
+    expect(preset.name).toBe('S4P Signature')
+    expect(preset.palette.accent).toBe('#075e40')
+    expect(preset.palette.pageBg).toBe('#f8f7f4')
+    expect(contrastRatio(preset.shell.sidebarText, preset.shell.sidebarBg)).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio(preset.shell.sidebarActiveText, preset.shell.sidebarActiveBg)).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio(preset.palette.accentContrast, preset.palette.accent)).toBeGreaterThanOrEqual(4.5)
+  })
+
+  it('el default conserva el ID histórico y es el primer preset', () => {
     expect(DEFAULT_THEME_ID).toBe('s4p-horizon-light')
     expect(THEME_PRESETS[0].id).toBe(DEFAULT_THEME_ID)
     expect(getThemePreset('no-existe').id).toBe(DEFAULT_THEME_ID)

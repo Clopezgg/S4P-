@@ -15,7 +15,7 @@ export function Sidebar() {
       <nav className="nx-signature-rail" aria-label="Espacios de trabajo">
         {groups.map(group => {
           const item = group.items[0]
-          return item ? <NavLink key={group.key} to={item.path} title={group.label} aria-label={group.label} className={({ isActive }) => isActive ? 'nx-signature-rail__link is-active' : 'nx-signature-rail__link'}><Icon name={item.icon} /></NavLink> : null
+          return item ? <NavLink key={group.key} to={item.path} title={group.label} aria-label={'Abrir espacio ' + group.label} end={item.path === '/inicio'} className={({ isActive }) => isActive ? 'nx-signature-rail__link is-active' : 'nx-signature-rail__link'}><Icon name={item.icon} /></NavLink> : null
         })}
       </nav>
       <NavList />

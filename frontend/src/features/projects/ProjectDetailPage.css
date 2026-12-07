@@ -159,3 +159,5 @@
 .nx-signature-inline{background:none;border:0;color:var(--nx-color-accent);font:inherit;text-decoration:underline;cursor:pointer}
 @media(max-width:1300px){.nx-signature-contract-workspace{grid-template-columns:minmax(160px,23%) minmax(0,1fr)}.nx-signature-contract-inspector{grid-column:2}}
 @media(max-width:800px){.nx-signature-contract-workspace{grid-template-columns:minmax(0,1fr)}.nx-signature-contract-inspector{grid-column:1}.nx-signature-contract-list{max-height:300px;overflow:auto}}
+
+.nx-signature-file-preview{display:block;width:100%;max-height:480px;min-height:160px;object-fit:contain;border:1px solid var(--nx-color-border);border-radius:6px;background:var(--nx-color-surface);margin:10px 0}.nx-signature-panel iframe.nx-signature-file-preview{height:340px}

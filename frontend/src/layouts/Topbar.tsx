@@ -126,7 +126,7 @@ export function Topbar({ onOpenNav }: TopbarProps) {
       </div>
 
       <div className="nx-topbar__right">
-        <button type="button" className="nx-signature-search" onClick={() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true }))}>
+        <button type="button" className="nx-signature-search" aria-label="Búsqueda global" onClick={() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true }))}>
           <Icon name="search" /><span>Buscar en S4P…</span><kbd>⌘ K</kbd>
         </button>
         <EditAccessControl />
