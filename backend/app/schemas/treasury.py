@@ -78,6 +78,14 @@ class ExpensePaymentDetails(CamelModel):
     support_number: str | None = Field(default=None, max_length=100)
 
 
+class HistoricalBeneficiaryBatchRequest(CamelModel):
+    project_id: uuid.UUID
+    document_ids: list[uuid.UUID] = Field(min_length=1, max_length=100)
+    beneficiary_name: str = Field(min_length=1, max_length=255)
+    activity: str | None = Field(default=None, max_length=100)
+    reason: str = Field(min_length=10, max_length=500)
+
+
 class HistoricalPaymentDetailsRequest(ExpensePaymentDetails):
     payment_method: Literal['CASH','TRANSFER','DEPOSIT','CHECK','CARD','OTHER'] | None = None
     reason: str = Field(min_length=10, max_length=500)
