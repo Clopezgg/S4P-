@@ -380,11 +380,26 @@ class ProjectExpenseRow(CamelModel):
     beneficiary_activity: str | None = None
 
 
+class WorkAgreementRequest(CamelModel):
+    agreed_amount: Decimal = Field(gt=0, max_digits=18, decimal_places=2)
+    reason: str = Field(min_length=10, max_length=500)
+
+
+class WorkSettlementSummary(CamelModel):
+    agreed_amount: Decimal | None = None
+    paid_amount: Decimal
+    balance: Decimal | None = None
+    basis: str
+    state: str
+    operational_status: str
+
+
 class ProjectSpendingResponse(CamelModel):
     project_id: uuid.UUID
     currency_code: str
     total_expenses: Decimal
     total_paid: Decimal | None = None
+    settlement: WorkSettlementSummary | None = None
     total_remittances: Decimal | None
     scope_limited: bool
     expense_count: int
