@@ -11,6 +11,7 @@ import { resolveHomeConfig } from './roleHomes'
 import { MiTrabajoHoy } from './MiTrabajoHoy'
 import { HomeForecastCard } from './HomeForecastCard'
 import { HomeBankAccountsCard } from './HomeBankAccountsCard'
+import { ExecutiveModuleDirectory } from './ExecutiveModuleDirectory'
 import { HomeCommitmentsCard } from './HomeCommitmentsCard'
 import { Button, Card, EmptyState, ErrorState, Icon, LoadingState, StatCard } from '../../design-system'
 import { ProjectWorkHome } from './ProjectWorkHome'
@@ -125,6 +126,8 @@ export function HomePage() {
           </>
         )
       ) : null}
+
+      {activeCompanyId ? <ExecutiveModuleDirectory permissions={user?.permissions ?? []} /> : null}
 
       <section className="nx-home__sections" aria-label="Accesos principales">
         {config.sections.map((section) => (

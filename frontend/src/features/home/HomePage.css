@@ -305,3 +305,24 @@
 .nx-work-phase { display:flex; flex-wrap:wrap; justify-content:space-between; gap:12px; margin-bottom:16px; }
 .nx-work-phase p { margin:6px 0; font-weight:600; }
 .nx-payment-support { border:1px solid var(--nx-color-border,#cbd5e1); border-radius:8px; padding:12px; margin:12px 0; }
+
+/* S4P executive workspaces: use existing design tokens, no financial demo values. */
+.s4p-executive { border: 1px solid var(--nx-color-border, #dfe7f0); border-radius: 12px; padding: 18px; background: var(--nx-color-surface, #fff); display: grid; gap: 16px; }
+.s4p-executive__head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+.s4p-executive h2, .s4p-executive h3 { margin:0; color:var(--nx-color-text, #173b61); }
+.s4p-executive__head p:not(.nx-home__eyebrow), .s4p-executive__module p { margin:5px 0 0; font-size:.85rem; color:var(--nx-color-text-muted, #53657a); line-height:1.5; }
+.s4p-executive__switch, .s4p-executive__search input { font:inherit; color:inherit; background:var(--nx-color-surface, #fff); border:1px solid var(--nx-color-border, #dfe7f0); border-radius:8px; padding:10px 12px; min-height:44px; }
+.s4p-executive__switch { cursor:pointer; }
+.s4p-executive__switch[aria-pressed=true] { border-color:var(--nx-color-accent, #1769d2); }
+.s4p-executive__search { display:grid; gap:6px; font-size:.85rem; font-weight:600; }
+.s4p-executive__search input { width:100%; box-sizing:border-box; min-width:0; }
+.s4p-executive__grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+.s4p-executive__module { padding:14px; border:1px solid var(--nx-color-border, #dfe7f0); border-radius:10px; min-width:0; }
+.s4p-executive__module h3 { font-size:1rem; }
+.s4p-executive__module ul { padding:0; margin:10px 0 0; list-style:none; }
+.s4p-executive__module a { display:flex; align-items:center; gap:8px; padding:8px 0; min-height:44px; color:inherit; text-decoration:none; font-size:.85rem; }
+.s4p-executive__module a span:nth-child(2) { flex:1; overflow-wrap:anywhere; }
+.s4p-executive__module a:hover { text-decoration:underline; }
+.s4p-executive :focus-visible { outline:2px solid var(--nx-color-accent, #1769d2); outline-offset:2px; }
+@media(max-width:1000px) { .s4p-executive__grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media(max-width:600px) { .s4p-executive__grid { grid-template-columns:minmax(0,1fr); } .s4p-executive { padding:12px; } }
