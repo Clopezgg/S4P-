@@ -298,3 +298,10 @@
 .nx-home-commitments__row span { color: var(--nx-color-text-secondary, #53657a); font-size: .78rem; }
 .nx-home-commitments__money { font-weight: 800; white-space: nowrap; color: var(--nx-color-text, #173b61) !important; }
 @media(max-width:550px) { .nx-home-commitments__row { flex-wrap: wrap; } }
+
+.nx-payment-cell { display:flex; flex-direction:column; gap:4px; min-width:0; overflow-wrap:anywhere; }
+.nx-payment-cell small { opacity:.75; font-size:.8rem; }
+.nx-payment-actions { display:flex; flex-wrap:wrap; gap:6px; }
+.nx-work-phase { display:flex; flex-wrap:wrap; justify-content:space-between; gap:12px; margin-bottom:16px; }
+.nx-work-phase p { margin:6px 0; font-weight:600; }
+.nx-payment-support { border:1px solid var(--nx-color-border,#cbd5e1); border-radius:8px; padding:12px; margin:12px 0; }
