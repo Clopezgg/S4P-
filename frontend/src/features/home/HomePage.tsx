@@ -104,6 +104,8 @@ export function HomePage() {
               </Card>
             ) : null}
 
+            <div className="nx-signature-home-workspace">
+              <div className="nx-signature-home-primary">
             <MiTrabajoHoy summary={companySummaryQuery.data} />
             <Card title="Compromisos y pendientes">
               <p>Consulta facturas, cuotas de contratos, saldos y próximos vencimientos en un solo lugar.</p>
@@ -111,10 +113,12 @@ export function HomePage() {
             </Card>
 
             <HomeCommitmentsCard companyId={activeCompanyId} />
-
-            <HomeForecastCard companyId={activeCompanyId} />
-
-            <HomeBankAccountsCard companyId={activeCompanyId} />
+              </div>
+              <aside className="nx-signature-home-inspector" aria-label="Posición financiera y proyección">
+                <HomeBankAccountsCard companyId={activeCompanyId} />
+                <HomeForecastCard companyId={activeCompanyId} />
+              </aside>
+            </div>
 
             <Suspense fallback={<LoadingState label="Preparando gráficos…" />}>
               <FinancialCharts

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
-import { NavLink } from 'react-router-dom'
-import { filterSimpleNavGroups } from '../app/navigation'
+import { NavLink, useLocation } from 'react-router-dom'
+import { filterNavGroups, filterSimpleNavGroups } from '../app/navigation'
 import { Icon } from '../design-system'
 import { useAuth } from '../features/auth/auth-context'
 
@@ -16,6 +16,7 @@ interface NavListProps {
  */
 export function NavList({ onNavigate, variant = 'sidebar' }: NavListProps) {
   const { user } = useAuth()
+  const { pathname } = useLocation()
   const [query, setQuery] = useState('')
   const [showAdvanced, setShowAdvanced] = useState(false)
   const groups = useMemo(
@@ -34,6 +35,10 @@ export function NavList({ onNavigate, variant = 'sidebar' }: NavListProps) {
     : groups
 
   const isDrawer = variant === 'drawer'
+  const allGroups = filterNavGroups(user?.permissions)
+  const currentGroup = allGroups.find(group => group.items.some(item => item.path === pathname)) ?? allGroups.find(group => group.items.some(item => pathname.startsWith(item.path + '/')))
+  const visiblePaths = new Set(filteredGroups.flatMap(group => group.items.map(item => item.path)))
+  const contextual = currentGroup?.items.filter(item => !visiblePaths.has(item.path)) ?? []
 
   return (
     <nav className="nx-sidebar__nav" aria-label="Navegación principal">
@@ -72,6 +77,10 @@ export function NavList({ onNavigate, variant = 'sidebar' }: NavListProps) {
           </ul>
         </div>
       ))}
+      {!isDrawer && !showAdvanced && contextual.length > 0 ? <div className="nx-sidebar__group nx-signature-context-group">
+        <p className="nx-sidebar__group-label">{currentGroup?.label}</p>
+        <ul className="nx-sidebar__list">{contextual.map(item => <li key={item.path}><NavLink to={item.path} end onClick={onNavigate} className={({isActive}) => 'nx-sidebar__link' + (isActive ? ' nx-sidebar__link--active' : '')}><Icon name={item.icon}/>{item.label}</NavLink></li>)}</ul>
+      </div> : null}
       <button
         type="button"
         className="nx-sidebar__link"
