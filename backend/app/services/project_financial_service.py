@@ -271,7 +271,7 @@ def get_spending(db: Session, *, project_id: uuid.UUID,
         AuditLog.company_id == project.company_id,
         AuditLog.entity_type == 'accounting_document',
         AuditLog.action == 'treasury.payment_details.complete',
-    ).subquery()
+    ).distinct(AuditLog.entity_id).order_by(AuditLog.entity_id, AuditLog.created_at.desc(), AuditLog.id.desc()).subquery()
     costs = (
         select(AccountingDocument.id.label("id"), AccountingDocument.project_id.label("project_id"),
                AccountingDocument.document_number.label("document_number"),
@@ -282,7 +282,10 @@ def get_spending(db: Session, *, project_id: uuid.UUID,
                func.max(func.coalesce(JournalLine.extra_dimensions['s4pPayment']['beneficiaryName'].astext, history.c.details['beneficiaryName'].astext)).label('beneficiary_name'),
                func.max(func.coalesce(JournalLine.extra_dimensions['s4pPayment']['paymentMethod'].astext, history.c.details['paymentMethod'].astext)).label('payment_method'),
                func.max(func.coalesce(JournalLine.extra_dimensions['s4pPayment']['reference'].astext, history.c.details['reference'].astext)).label('payment_reference'),
-               func.max(func.coalesce(JournalLine.extra_dimensions['s4pPayment']['operationType'].astext, history.c.details['operationType'].astext)).label('operation_type'))
+               func.max(func.coalesce(JournalLine.extra_dimensions['s4pPayment']['operationType'].astext, history.c.details['operationType'].astext)).label('operation_type'),
+               func.max(func.coalesce(JournalLine.extra_dimensions['s4pPayment']['supportType'].astext, history.c.details['supportType'].astext)).label('support_type'),
+               func.max(func.coalesce(JournalLine.extra_dimensions['s4pPayment']['supportNumber'].astext, history.c.details['supportNumber'].astext)).label('support_number'),
+               func.max(func.coalesce(JournalLine.extra_dimensions['s4pPayment']['activity'].astext, history.c.details['activity'].astext)).label('beneficiary_activity'))
         .join(JournalLine, JournalLine.accounting_document_id == AccountingDocument.id)
         .outerjoin(history, history.c.document_id == AccountingDocument.id)
         .join(Account, Account.id == JournalLine.account_id)
