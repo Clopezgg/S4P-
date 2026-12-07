@@ -72,6 +72,12 @@ export function ProjectWorkHome({ projectId }: { projectId: string }) {
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState<string | null>(null)
   const [parentId, setParentId] = useState<string | null>(null)
+  const [batchOpen, setBatchOpen] = useState(false)
+  const [batchIds, setBatchIds] = useState<string[]>([])
+  const [batchName, setBatchName] = useState('')
+  const [batchActivity, setBatchActivity] = useState('')
+  const [batchReason, setBatchReason] = useState('')
+  const batch = useMutation({mutationFn:()=>apiFetch('/treasury/general-expenses/beneficiaries',{method:'PATCH',body:JSON.stringify({projectId,documentIds:batchIds,beneficiaryName:batchName.trim(),activity:batchActivity.trim()||undefined,reason:batchReason.trim()})}),onSuccess:()=>{setBatchOpen(false);refresh()},onError:error=>handleMutationError(error,'Identificar beneficiario')})
   const [agreementOpen, setAgreementOpen] = useState(false)
   const [agreementAmount, setAgreementAmount] = useState('')
   const [agreementReason, setAgreementReason] = useState('')
@@ -231,6 +237,7 @@ export function ProjectWorkHome({ projectId }: { projectId: string }) {
           </Select>
         </div>
         <p className="nx-field__hint">Filtros aplicados en toda la obra. {data.filteredExpenseCount} movimientos coincidentes. El total general superior no se modifica.</p>
+        {grants.has('treasury.general_expense:create') && data.expenses.some(row=>row.projectId===projectId && row.documentTypeCode==='GGE' && row.status==='POSTED' && !row.beneficiaryName) ? <Button variant="secondary" onClick={()=>{setBatchIds(data.expenses.filter(row=>row.projectId===projectId && row.documentTypeCode==='GGE' && row.status==='POSTED' && !row.beneficiaryName).map(row=>row.id));setBatchName('');setBatchActivity('');setBatchReason('');setBatchOpen(true)}}>Identificar beneficiario de varios pagos</Button>:null}
         {exportError ? <p role="alert">{exportError}</p> : null}
         {data.filteredExpenseCount > 0 ? <Button variant="secondary" loading={exporting} disabled={exporting} onClick={exportFilteredExpenses}>Exportar todos los filtrados (CSV para Excel)</Button> : null}
       </div>
@@ -317,6 +324,7 @@ export function ProjectWorkHome({ projectId }: { projectId: string }) {
         <Button type="submit" loading={complete.isPending} disabled={!historicalName.trim() || historicalReason.trim().length < 10 || (['TRANSFER','DEPOSIT','CHECK','CARD'].includes(historicalMethod) && !historicalReference.trim())}>Guardar datos sin contabilizar otro pago</Button>
       </form>
     </Modal> : null}
+    {batchOpen ? <Modal open title="Identificar beneficiario de pagos históricos" onClose={()=>setBatchOpen(false)}><form className="nx-treasury__form" onSubmit={e=>{e.preventDefault();batch.mutate()}}><p>Selecciona únicamente pagos del mismo beneficiario. Los métodos y referencias no se modificarán.</p>{data.expenses.filter(row=>row.projectId===projectId && row.documentTypeCode==='GGE' && row.status==='POSTED' && !row.beneficiaryName).map(row=><label key={row.id}><input type="checkbox" checked={batchIds.includes(row.id)} onChange={e=>setBatchIds(old=>e.target.checked?[...old,row.id]:old.filter(id=>id!==row.id))}/>{row.effectiveDate.split('-').reverse().join('/')} · {row.description} · {formatMoney(row.amount,data.currencyCode)}</label>)}<Input label="Nombre del beneficiario" value={batchName} onChange={e=>setBatchName(e.target.value)} maxLength={255} required/><Input label="Actividad / servicio" value={batchActivity} onChange={e=>setBatchActivity(e.target.value)} maxLength={100}/><Input label="Motivo de la identificación" value={batchReason} onChange={e=>setBatchReason(e.target.value)} minLength={10} required/>{batch.error?<p role="alert">{batch.error.message}</p>:null}<Button type="submit" loading={batch.isPending} disabled={!batchIds.length||!batchName.trim()||batchReason.trim().length<10}>Guardar beneficiario en {batchIds.length} pagos</Button></form></Modal>:null}
     {agreementOpen ? <Modal open title="Importe acordado del trabajo" onClose={()=>setAgreementOpen(false)}><form className="nx-treasury__form" onSubmit={e=>{e.preventDefault();agreement.mutate()}}><p>Registra el total realmente acordado, no el saldo ni la suma estimada de pagos. No crea un asiento ni una obligación duplicada.</p><Input label="Importe total acordado" type="number" min="0.01" step="0.01" value={agreementAmount} onChange={e=>setAgreementAmount(e.target.value)} required/><Input label="Fuente y motivo de confirmación" value={agreementReason} onChange={e=>setAgreementReason(e.target.value)} minLength={10} required/>{agreement.error?<p role="alert">{agreement.error.message}</p>:null}<Button type="submit" disabled={!(Number(agreementAmount)>0)||agreementReason.trim().length<10} loading={agreement.isPending}>Guardar importe acordado</Button></form></Modal>:null}
     {previewUrl ? <Modal open size="wide" title="Comprobante de pago S4P" onClose={() => {URL.revokeObjectURL(previewUrl); setPreviewUrl(null)}}>
       <iframe title="Vista previa del comprobante" src={previewUrl} style={{width:'100%', height:'65vh', border:0}}/>
