@@ -35,6 +35,7 @@ from app.schemas.treasury import (
     GeneralExpenseCreateRequest,
     GeneralExpenseResponse,
     HistoricalPaymentDetailsRequest,
+    HistoricalBeneficiaryBatchRequest,
     ReconciliationMatchRequest,
     RemittanceCreateRequest,
     RemittanceResponse,
@@ -352,6 +353,36 @@ def create_general_expense(
     except Exception:
         db.rollback()
         raise
+
+
+@router.patch("/general-expenses/beneficiaries")
+def identify_historical_beneficiaries(payload: HistoricalBeneficiaryBatchRequest,
+                                      db: Session = Depends(get_db),
+                                      user=Depends(require_permission("treasury.general_expense", "create")),
+                                      correlation_id: str = Depends(get_correlation_id)):
+    assert_project_access(db, user_id=user.id, resource="project", action="read", project_id=payload.project_id)
+    if len(set(payload.document_ids)) != len(payload.document_ids) or not payload.beneficiary_name.strip() or len(payload.reason.strip()) < 10:
+        raise HTTPException(422, "Revisa la selección, el beneficiario y el motivo.")
+    docs = list(db.scalars(select(AccountingDocument).where(
+        AccountingDocument.id.in_(payload.document_ids),
+        AccountingDocument.project_id == payload.project_id,
+        AccountingDocument.status == "POSTED",
+    ).order_by(AccountingDocument.id).with_for_update()))
+    if len(docs) != len(payload.document_ids):
+        raise HTTPException(409, "Algún movimiento no pertenece al trabajo o no está vigente.")
+    for doc in docs:
+        assert_company_access(db, user_id=user.id, resource="treasury.general_expense", action="create", company_id=doc.company_id)
+        expense = db.scalar(select(GeneralExpense.id).where(GeneralExpense.accounting_document_id == doc.id, GeneralExpense.company_id == doc.company_id))
+        if expense is None or treasury_service.recorded_payment_details(db, doc) or db.scalar(select(VoucherIssuance.id).where(VoucherIssuance.accounting_document_id == doc.id)):
+            raise HTTPException(409, "Todos los movimientos seleccionados deben ser gastos históricos sin beneficiario ni comprobante emitido.")
+        audit_service.record(db, actor_user_id=user.id, action="treasury.payment_details.complete",
+            entity_type="accounting_document", entity_id=doc.id, company_id=doc.company_id,
+            project_id=doc.project_id, before=None, after={"reason":payload.reason.strip(), "paymentDetails":{
+                "beneficiaryType":"PERSON", "beneficiaryName":payload.beneficiary_name.strip(),
+                "activity":payload.activity, "paymentMethod":None, "operationType":None,
+            }}, correlation_id=correlation_id)
+    db.commit()
+    return {"updatedCount":len(docs)}
 
 
 @router.patch("/general-expenses/documents/{document_id}/payment-details")
