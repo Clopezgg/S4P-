@@ -379,8 +379,9 @@ def complete_historical_payment_details(
     ))
     if expense is None or document.status != "POSTED":
         raise HTTPException(409, "Solo se pueden completar gastos generales contabilizados.")
-    if treasury_service.recorded_payment_details(db, document):
-        raise HTTPException(409, "Este pago ya tiene datos registrados.")
+    previous = treasury_service.recorded_payment_details(db, document)
+    if previous and previous.get("paymentMethod"):
+        raise HTTPException(409, "Este pago ya tiene datos completos.")
     if db.scalar(select(VoucherIssuance.id).where(
         VoucherIssuance.accounting_document_id == document.id
     )):
@@ -403,12 +404,18 @@ def complete_historical_payment_details(
     ).with_for_update())
     if account is None or account.company_id != document.company_id:
         raise HTTPException(409, "La cuenta pagadora original no está disponible.")
-    treasury_service.validate_payment_method(db, account, details, exclude_document_id=document.id)
+    if details.get("paymentMethod"):
+        treasury_service.validate_payment_method(db, account, details, exclude_document_id=document.id)
+    elif not previous and not details.get("beneficiaryName"):
+        raise HTTPException(422, "Identifica el beneficiario.")
+    if previous and previous.get("beneficiaryName") != details.get("beneficiaryName"):
+        raise HTTPException(409, "El beneficiario ya identificado no puede cambiar en esta operación.")
     audit_service.record(
         db, actor_user_id=user.id, action="treasury.payment_details.complete",
         entity_type="accounting_document", entity_id=document.id,
         company_id=document.company_id, project_id=document.project_id,
-        before=None, after={"paymentDetails": details, "reason": payload.reason.strip()},
+        before={"paymentDetails": previous} if previous else None,
+        after={"paymentDetails": details, "reason": payload.reason.strip()},
         correlation_id=correlation_id,
     )
     db.commit()
@@ -1066,7 +1073,9 @@ def download_voucher(
     payment = treasury_service.recorded_payment_details(db, document)
     if payment:
         beneficiary = payment['beneficiaryName']
-        payment_method = payment['paymentMethod']
+        payment_method = payment.get('paymentMethod')
+        if not payment_method and not issued:
+            raise HTTPException(422, 'Completa el método real de pago antes de emitir el comprobante.')
         beneficiary_type = None
         beneficiary_id = None
         if expense is not None:
