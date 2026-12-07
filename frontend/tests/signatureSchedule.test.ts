@@ -1,5 +1,5 @@
 import { describe,it,expect } from 'vitest'
-import { buildSchedule } from '../src/features/projects/SignatureSchedule'
+import { buildSchedule } from '../src/features/projects/signatureScheduleModel'
 import type { ProjectTask } from '../src/types/project'
 const task = (id:string, plannedStart:string|null, plannedEnd:string|null) => ({id,name:id,plannedStart,plannedEnd} as ProjectTask)
 describe('Signature schedule',()=>{

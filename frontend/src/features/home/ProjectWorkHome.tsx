@@ -128,6 +128,7 @@ export function ProjectWorkHome({ projectId }: { projectId: string }) {
       {grants.has('treasury.general_expense:create') && needsAccounts ? <Button onClick={() => setEntry('expense')}>Registrar gasto</Button> : null}
       {grants.has('treasury.remittance:create') && needsAccounts ? <Button variant="secondary" onClick={() => setEntry('remittance')}>Registrar remesa</Button> : null}
       <a href="#gastos-de-la-obra">Todos los gastos</a>
+      {grants.has('project:read') ? <Link to={'/proyectos/' + projectId}>Abrir expediente maestro</Link> : null}
       {grants.has('project:update') ? <Link to={'/proyectos/' + projectId}>Editar obra</Link> : null}
       {grants.has('contract.payment_schedule:read') ? <Link to="/finanzas/libro-contractual">Contratos y pagos</Link> : null}
     </div>

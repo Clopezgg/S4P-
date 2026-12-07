@@ -21,6 +21,19 @@ function Progress({ label, value, description }: { label: string; value: number 
   </div>
 }
 
+export function SignatureProjectProgress({ summary, currency }: { summary?: ProjectFinancialSummary; currency: string }) {
+  const total = summary ? Number(summary.executionContractValue) : 0
+  const paid = summary ? Number(summary.executionContractPaid) : 0
+  const progress = summary && total > 0 && Number.isFinite(paid / total) ? paid / total * 100 : null
+  const cash = (v: string | null | undefined) => v == null ? '—' : formatMoney(v, currency)
+  return (
+      <div className="nx-signature-progress-row">
+        <Progress label="Avance financiero contractual" value={progress} description={summary ? cash(summary.executionContractPaid) + ' de ' + cash(summary.executionContractValue) : 'Información no disponible'} />
+        <Progress label="Avance físico de obra" value={summary?.progressPercent == null ? null : Number(summary.progressPercent)} description="Avance físico registrado, independiente de los pagos" />
+      </div>
+  )
+}
+
 export function SignatureProjectOverview({ project, summary, currency, managerName, locationText, onActivate }: {
   project: Project; summary?: ProjectFinancialSummary; currency: string; managerName: string; locationText: string; onActivate: () => void
 }) {
@@ -39,9 +52,6 @@ export function SignatureProjectOverview({ project, summary, currency, managerNa
   const allocations = entries.flatMap(e => e.allocations.map((row, i) => ({ ...row, key: e.scheduleId + ':' + i, party: e.supplierLegalName }))).sort((a,b) => b.paymentDate.localeCompare(a.paymentDate))
   const files = (documents.data ?? []).filter(d => d.projectId === project.id && d.companyId === project.companyId && d.status === 'ACTIVE')
   const activeDoc = selected && files.find(d => d.id === selected.id)
-  const total = summary ? Number(summary.executionContractValue) : 0
-  const paid = summary ? Number(summary.executionContractPaid) : 0
-  const progress = summary && total > 0 && Number.isFinite(paid / total) ? paid / total * 100 : null
   const cash = (v: string | null | undefined) => v == null ? '—' : formatMoney(v, currency)
   async function download(doc: Document) {
     if (!doc.currentVersion || !canEvidence) return
@@ -56,10 +66,7 @@ export function SignatureProjectOverview({ project, summary, currency, managerNa
   }
   return <div className="nx-signature-dossier">
     <div className="nx-signature-dossier__main">
-      <div className="nx-signature-progress-row">
-        <Progress label="Avance financiero contractual" value={progress} description={summary ? cash(summary.executionContractPaid) + ' de ' + cash(summary.executionContractValue) : 'Información no disponible'} />
-        <Progress label="Avance físico de obra" value={summary?.progressPercent == null ? null : Number(summary.progressPercent)} description="Avance físico registrado, independiente de los pagos" />
-      </div>
+
       <div className="nx-signature-dossier__grid">
         {canPlan ? <section className="nx-signature-panel">
           <header><h2>Hitos del proyecto</h2><Link to="/proyectos/planeacion" onClick={onActivate}>Ver todos</Link></header>
