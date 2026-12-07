@@ -69,6 +69,7 @@ export interface ProjectSpending {
   currencyCode: string
   totalExpenses: string
   totalPaid?: string | null
+  settlement?: {agreedAmount: string | null; paidAmount: string; balance: string | null; basis: string; state: string; operationalStatus: string} | null
   totalRemittances: string | null
   scopeLimited: boolean
   expenseCount: number
