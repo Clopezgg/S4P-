@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { readFile, readdir } from 'node:fs/promises'
 
 // Validate the artifact browsers receive. Dev HTML does not run the PWA build
 // transform and cannot detect a second manifest injected during production.
@@ -30,3 +30,14 @@ console.log('S4P service worker: installation metadata preserved; ERP bundles an
 
 assert.ok(!worker.includes('NetworkOnly'),
   'API requests must bypass the worker so page AbortSignals own their lifetime')
+
+// Prevent lazy stylesheet failures from blocking route imports. The production
+// shell must include the single real CSS artifact before route JavaScript.
+const assets = await readdir(new URL('assets/', dist))
+const stylesheets = assets.filter(name => name.endsWith('.css'))
+assert.equal(stylesheets.length, 1, 'Production must ship one shared stylesheet')
+const stylesheet = '/assets/' + stylesheets[0]
+assert.ok(html.includes(stylesheet), 'Production HTML must link the shared stylesheet')
+assert.ok((await readFile(new URL('assets/' + stylesheets[0], dist))).length > 0,
+  'Shared stylesheet must not be empty')
+console.log('S4P production shell: one linked stylesheet, no lazy route CSS chunks')
