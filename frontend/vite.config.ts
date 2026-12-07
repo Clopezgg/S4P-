@@ -4,6 +4,9 @@ import { VitePWA } from 'vite-plugin-pwa'
 
 // https://vite.dev/config/
 export default defineConfig({
+  // Keep route styles in the initial stylesheet: a failed lazy CSS preload
+  // must never block login or navigation after a release.
+  build: { cssCodeSplit: false },
   plugins: [
     react(),
     VitePWA({

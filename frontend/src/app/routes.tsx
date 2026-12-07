@@ -1,5 +1,7 @@
 import type { RouteObject } from 'react-router-dom'
 import { Navigate } from 'react-router-dom'
+import { LoginPage } from '../pages/LoginPage'
+import { RouteLoadError } from './RouteLoadError'
 import { AppLayout } from '../layouts/AppLayout'
 import { PermissionRoute } from '../features/auth/PermissionRoute'
 import { ProtectedRoute } from '../features/auth/ProtectedRoute'
@@ -200,11 +202,13 @@ export const routes: RouteObject[] = [
   { path: '/', element: <Navigate to="/inicio" replace /> },
   {
     path: '/login',
-    lazy: async () => ({ Component: (await import('../pages/LoginPage')).LoginPage }),
+    element: <LoginPage />,
+    errorElement: <RouteLoadError />,
   },
   {
     // Verificación pública de comprobantes: sin autenticación (§42).
     path: '/verificar/comprobante/:token',
+    errorElement: <RouteLoadError />,
     lazy: async () => ({
       Component: (await import('../features/verification/VoucherVerificationPage'))
         .VoucherVerificationPage,
@@ -212,6 +216,7 @@ export const routes: RouteObject[] = [
   },
   {
     element: <ProtectedRoute />,
+    errorElement: <RouteLoadError />,
     children: [
       {
         element: <AppLayout />,
