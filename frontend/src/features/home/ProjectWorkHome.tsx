@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Button, Card, EmptyState, ErrorState, Input, LoadingState, Modal, Select, StatCard, Table } from '../../design-system'
+import { documentService } from '../../services/documentService'
 import { voucherService } from '../../services/voucherService'
 import { projectService } from '../../services/projectService'
 import { apiFetch } from '../../services/httpClient'
@@ -34,6 +35,7 @@ export function ProjectWorkHome({ projectId }: { projectId: string }) {
   const [reverseDocumentId, setReverseDocumentId] = useState<string | null>(null)
   const [reversalReason, setReversalReason] = useState('')
   const [receiptError, setReceiptError] = useState('')
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [completeId, setCompleteId] = useState<string | null>(null)
   const [historicalName, setHistoricalName] = useState('')
   const [historicalType, setHistoricalType] = useState('PERSON')
@@ -42,12 +44,15 @@ export function ProjectWorkHome({ projectId }: { projectId: string }) {
   const [historicalOperation, setHistoricalOperation] = useState('DIRECT')
   const [historicalReference, setHistoricalReference] = useState('')
   const [historicalReason, setHistoricalReason] = useState('')
+  const [historicalSupportType, setHistoricalSupportType] = useState('')
+  const [historicalSupportNumber, setHistoricalSupportNumber] = useState('')
+  const [attachment, setAttachment] = useState<File | null>(null)
   const complete = useMutation({
     mutationFn: () => apiFetch('/treasury/general-expenses/documents/' + encodeURIComponent(completeId!) + '/payment-details', {
       method: 'PATCH',
       body: JSON.stringify({ beneficiaryName: historicalName.trim(), beneficiaryType: historicalType,
         activity: historicalActivity.trim() || undefined, operationType: historicalOperation,
-        paymentMethod: historicalMethod, reference: historicalReference.trim() || undefined, reason: historicalReason.trim() }),
+        paymentMethod: historicalMethod || null, supportType: historicalSupportType || undefined, supportNumber: historicalSupportNumber.trim() || undefined, reference: historicalReference.trim() || undefined, reason: historicalReason.trim() }),
     }),
     onSuccess: () => { setCompleteId(null); queryClient.invalidateQueries({queryKey: ['project']}) },
     onError: error => handleMutationError(error, 'Completar datos históricos'),
@@ -55,16 +60,21 @@ export function ProjectWorkHome({ projectId }: { projectId: string }) {
   function openHistorical(id: string) {
     complete.reset(); setHistoricalName(''); setHistoricalType('PERSON'); setHistoricalActivity('')
     setHistoricalMethod(''); setHistoricalOperation('DIRECT'); setHistoricalReference(''); setHistoricalReason('')
+    const row = spending.data?.expenses.find(row => row.id === id)
+    setHistoricalName(row?.beneficiaryName ?? ''); setHistoricalActivity(row?.beneficiaryActivity ?? '')
+    setHistoricalSupportType(row?.supportType ?? ''); setHistoricalSupportNumber(row?.supportNumber ?? '')
     setCompleteId(id)
   }
   const receipt = useMutation({mutationFn: async (id: string) => {
     const blob = await voucherService.download(id, {})
-    const url = URL.createObjectURL(blob); const anchor = document.createElement('a'); anchor.href=url; anchor.download='S4P-Comprobante.pdf'; anchor.click(); window.setTimeout(() => URL.revokeObjectURL(url), 30000)
+    const url = URL.createObjectURL(blob); setPreviewUrl(old => {if (old) URL.revokeObjectURL(old); return url})
   }, onError: error => setReceiptError(error instanceof Error ? error.message : 'No se pudo emitir el comprobante')})
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState<string | null>(null)
   const [parentId, setParentId] = useState<string | null>(null)
   const grants = new Set(user?.permissions ?? [])
+  const evidence = useQuery({queryKey: ['evidence', activeCompanyId, selectedExpenseId], queryFn: () => documentService.listEvidence(activeCompanyId!, 'ACCOUNTING_DOCUMENT', selectedExpenseId!), enabled: Boolean(activeCompanyId && selectedExpenseId && grants.has('evidence:read'))})
+  const attach = useMutation({mutationFn: () => documentService.uploadEvidence(activeCompanyId!, attachment!, 'PAYMENT_PROOF', 'ACCOUNTING_DOCUMENT', selectedExpenseId!), onSuccess: () => {setAttachment(null); queryClient.invalidateQueries({queryKey:['evidence']})}, onError: error => handleMutationError(error, 'Adjuntar comprobante')})
   const project = useQuery({ queryKey: ['project', projectId], queryFn: () => projectService.get(projectId) })
   const spendingFilters = { search: expenseSearch, dateFrom: expenseFrom, dateTo: expenseTo, workProjectId: expenseWork, status: expenseStatus }
   const spending = useQuery({
@@ -206,27 +216,28 @@ export function ProjectWorkHome({ projectId }: { projectId: string }) {
       </div>
       {filteredExpenses.length ? <Table rows={filteredExpenses} getRowKey={row => row.id} columns={[
         { key: 'date', header: 'Fecha', render: row => row.effectiveDate.split('-').reverse().join('/') },
-        { key: 'work', header: 'Proyecto / trabajo', render: row => projectNames.get(row.projectId) ?? '—' },
-        { key: 'description', header: 'Concepto', render: row => row.description || row.documentNumber },
-        { key: 'beneficiary', header: 'Pagado a', render: row => row.beneficiaryName ?? 'Sin identificar' },
-        { key: 'method', header: 'Método', render: row => row.paymentMethod ?? 'Sin confirmar' },
-        { key: 'reference', header: 'Referencia', render: row => row.paymentReference ?? '—' },
+        { key: 'description', header: 'Movimiento', render: row => <div className="nx-payment-cell"><strong>{row.description || row.documentNumber}</strong><small>{projectNames.get(row.projectId) ?? '—'} · {row.documentNumber}</small></div> },
+        { key: 'beneficiary', header: 'Pagado a', render: row => <div className="nx-payment-cell"><strong>{row.beneficiaryName ?? 'Sin identificar'}</strong><small>{row.beneficiaryActivity || 'Actividad no informada'}</small></div> },
+        { key: 'method', header: 'Pago / soporte', render: row => <div className="nx-payment-cell"><strong>{({CASH:'Efectivo',TRANSFER:'Transferencia',DEPOSIT:'Depósito',CHECK:'Cheque',CARD:'Tarjeta',OTHER:'Otro'} as Record<string,string>)[row.paymentMethod ?? ''] ?? 'Sin confirmar'}</strong><small>{row.supportNumber || row.paymentReference || 'Sin referencia informada'}</small></div> },
         { key: 'amount', header: 'Importe', numeric: true, render: row => formatMoney(row.amount, data.currencyCode) },
         { key: 'status', header: 'Estado', render: row => row.status === 'REVERSED' ? 'Revertido' : 'Contabilizado' },
-        { key: 'actions', header: 'Acciones', render: row => <Button variant="secondary" onClick={() => setSelectedExpenseId(row.id)}>Ver detalle</Button> },
+        { key: 'actions', header: 'Acciones', render: row => <div className="nx-payment-actions"><Button variant="secondary" onClick={() => setSelectedExpenseId(row.id)}>Ver detalle</Button>{grants.has('treasury.voucher:read') && row.beneficiaryName && row.paymentMethod && row.status === 'POSTED' ? <Button variant="secondary" loading={receipt.isPending} onClick={() => {setSelectedExpenseId(row.id); setReceiptError(''); receipt.mutate(row.id)}}>Ver recibo</Button> : null}</div> },
       ]} /> : <EmptyState title={isFiltered ? 'Sin movimientos coincidentes' : 'Aún no hay gastos en esta obra'} description={isFiltered ? 'Modifica los filtros para consultar otros movimientos.' : 'Registra el primer gasto con el botón de arriba.'} />}
-      {selectedExpense ? <Card title="Detalle del movimiento">
+      {selectedExpense ? <Modal open size="wide" title="Detalle del movimiento" onClose={() => { setSelectedExpenseId(null); setReverseDocumentId(null) }}>
         <p><strong>Documento:</strong> {selectedExpense.documentNumber}</p>
         <p><strong>Concepto:</strong> {selectedExpense.description ?? '—'}</p>
         <p><strong>Trabajo:</strong> {projectNames.get(selectedExpense.projectId) ?? '—'}</p>
         <p><strong>Pagado a:</strong> {selectedExpense.beneficiaryName ?? 'Sin identificar'}</p>
         <p><strong>Método:</strong> {selectedExpense.paymentMethod ?? 'Sin confirmar'} · <strong>Referencia:</strong> {selectedExpense.paymentReference ?? '—'}</p>
         <p><strong>Fecha:</strong> {selectedExpense.effectiveDate.split('-').reverse().join('/')} · <strong>Importe:</strong> {formatMoney(selectedExpense.amount, data.currencyCode)}</p>
+        <p><strong>Factura / recibo del proveedor:</strong> {selectedExpense.supportNumber ?? 'Sin número informado'}</p>
         <p><strong>Estado:</strong> {selectedExpense.status === 'REVERSED' ? 'Revertido' : 'Contabilizado'}</p>
+        {grants.has('evidence:read') ? <section className="nx-payment-support"><strong>Documentos adjuntos</strong>{evidence.isError ? <p role="alert">No se pudieron consultar los archivos.</p> : evidence.isLoading ? <p>Cargando…</p> : !(evidence.data ?? []).length ? <p>Sin documentos adjuntos.</p> : (evidence.data ?? []).map(file => <div key={file.id} className="nx-work-actions"><span>{file.originalFilename}</span><Button variant="secondary" onClick={async () => {try {const result=await documentService.downloadEvidence(file.id); const url=URL.createObjectURL(result.blob); const a=document.createElement('a'); a.href=url; a.download=file.originalFilename; a.click(); window.setTimeout(()=>URL.revokeObjectURL(url),30000)} catch(error) {setReceiptError(error instanceof Error ? error.message : 'No se pudo descargar el documento')}}}>Descargar soporte</Button></div>)}</section> : null}
+        {grants.has('evidence:create') && selectedExpense.status === 'POSTED' ? <div className="nx-work-actions"><label>Adjuntar factura, recibo o respaldo<input type="file" accept="application/pdf,image/*" onChange={e=>setAttachment(e.target.files?.[0] ?? null)} /></label><Button variant="secondary" disabled={!attachment || attach.isPending} onClick={()=>attach.mutate()}>Guardar archivo</Button></div> : null}
         <p className="nx-field__hint">Los gastos contabilizados no pueden borrarse directamente. Las correcciones deben realizarse mediante una reversión autorizada, conservando el historial.</p>
         <div className="nx-work-actions">
-          {grants.has('treasury.voucher:read') && selectedExpense.beneficiaryName && selectedExpense.status === 'POSTED' ? <Button variant="secondary" loading={receipt.isPending} onClick={() => { setReceiptError(''); receipt.mutate(selectedExpense.id) }}>Ver / descargar comprobante</Button> : null}
-          {grants.has('treasury.general_expense:create') && !selectedExpense.beneficiaryName && selectedExpense.documentTypeCode === 'GGE' && selectedExpense.status === 'POSTED' ?
+          {grants.has('treasury.voucher:read') && selectedExpense.beneficiaryName && selectedExpense.paymentMethod && selectedExpense.status === 'POSTED' ? <Button variant="secondary" loading={receipt.isPending} onClick={() => { setReceiptError(''); receipt.mutate(selectedExpense.id) }}>Ver / descargar comprobante</Button> : null}
+          {grants.has('treasury.general_expense:create') && (!selectedExpense.beneficiaryName || !selectedExpense.paymentMethod) && selectedExpense.documentTypeCode === 'GGE' && selectedExpense.status === 'POSTED' ?
             <Button variant="secondary" onClick={() => openHistorical(selectedExpense.id)}>Completar datos históricos</Button> : null}
           {receiptError ? <p role="alert">{receiptError}</p> : null}
           {grants.has('accounting.journal_entry:read') ? <Link to="/finanzas/inspector">Abrir inspector de transacciones</Link> : null}
@@ -247,7 +258,7 @@ export function ProjectWorkHome({ projectId }: { projectId: string }) {
             <Button variant="secondary" disabled={reverseExpense.isPending} onClick={() => setReverseDocumentId(null)}>Cancelar</Button>
           </div>
         </div> : null}
-      </Card> : null}
+      </Modal> : null}
       {data.filteredExpenseCount > 25 ? <div className="nx-work-actions"><p>Movimientos {offset + 1}–{offset + data.expenses.length} de {data.filteredExpenseCount} filtrados. El total general incluye todos.</p>
         <Button variant="secondary" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 25))}>Anteriores</Button>
         <Button variant="secondary" disabled={offset + data.expenses.length >= data.filteredExpenseCount} onClick={() => setOffset(offset + 25)}>Siguientes</Button>
@@ -275,14 +286,20 @@ export function ProjectWorkHome({ projectId }: { projectId: string }) {
         <Select label="Tipo de operación" value={historicalOperation} onChange={event => setHistoricalOperation(event.target.value)}>
           <option value="DIRECT">Compra / pago directo</option><option value="PARTIAL">Pago parcial</option><option value="FINAL">Liquidación</option>
         </Select>
-        <Select label="Método real de pago" value={historicalMethod} required onChange={event => setHistoricalMethod(event.target.value)}>
-          <option value="">Seleccionar método confirmado</option><option value="CASH">Efectivo</option><option value="TRANSFER">Transferencia</option><option value="DEPOSIT">Depósito</option><option value="CHECK">Cheque</option><option value="CARD">Tarjeta</option><option value="OTHER">Otro</option>
+        <Select label="Método real de pago" value={historicalMethod} onChange={event => setHistoricalMethod(event.target.value)}>
+          <option value="">Pendiente de confirmar</option><option value="CASH">Efectivo</option><option value="TRANSFER">Transferencia</option><option value="DEPOSIT">Depósito</option><option value="CHECK">Cheque</option><option value="CARD">Tarjeta</option><option value="OTHER">Otro</option>
         </Select>
         <Input label="Referencia de pago" value={historicalReference} required={['TRANSFER','DEPOSIT','CHECK','CARD'].includes(historicalMethod)} onChange={event => setHistoricalReference(event.target.value)} maxLength={120} />
+        <Select label="Documento del proveedor" value={historicalSupportType} onChange={e=>setHistoricalSupportType(e.target.value)}><option value="">Sin documento informado</option><option value="INVOICE">Factura</option><option value="RECEIPT">Recibo</option><option value="OTHER">Otro</option></Select>
+        {historicalSupportType ? <Input label="Número del documento" value={historicalSupportNumber} onChange={e=>setHistoricalSupportNumber(e.target.value)} maxLength={100}/> : null}
         <Input label="Motivo de la actualización" value={historicalReason} required minLength={10} maxLength={500} onChange={event => setHistoricalReason(event.target.value)} />
         {complete.error ? <p role="alert">{complete.error.message}</p> : null}
-        <Button type="submit" loading={complete.isPending} disabled={!historicalName.trim() || !historicalMethod || historicalReason.trim().length < 10 || (['TRANSFER','DEPOSIT','CHECK','CARD'].includes(historicalMethod) && !historicalReference.trim())}>Guardar datos sin contabilizar otro pago</Button>
+        <Button type="submit" loading={complete.isPending} disabled={!historicalName.trim() || historicalReason.trim().length < 10 || (['TRANSFER','DEPOSIT','CHECK','CARD'].includes(historicalMethod) && !historicalReference.trim())}>Guardar datos sin contabilizar otro pago</Button>
       </form>
+    </Modal> : null}
+    {previewUrl ? <Modal open size="wide" title="Comprobante de pago S4P" onClose={() => {URL.revokeObjectURL(previewUrl); setPreviewUrl(null)}}>
+      <iframe title="Vista previa del comprobante" src={previewUrl} style={{width:'100%', height:'65vh', border:0}}/>
+      <a href={previewUrl} download="S4P-Comprobante.pdf">Descargar PDF</a>
     </Modal> : null}
     {activeEntry ? <ProjectTreasuryEntry key={`${projectId}-${activeEntry}`} project={p} kind={activeEntry} onClose={() => {
       setEntry(null); const next = new URLSearchParams(search); next.delete('entry'); next.delete('project'); setSearch(next, { replace: true }); refresh()
