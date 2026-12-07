@@ -72,8 +72,13 @@ export function ProjectWorkHome({ projectId }: { projectId: string }) {
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState<string | null>(null)
   const [parentId, setParentId] = useState<string | null>(null)
+  const [agreementOpen, setAgreementOpen] = useState(false)
+  const [agreementAmount, setAgreementAmount] = useState('')
+  const [agreementReason, setAgreementReason] = useState('')
+  const agreement = useMutation({mutationFn: () => apiFetch('/projects/' + projectId + '/work-agreement', {method:'PATCH', body:JSON.stringify({agreedAmount:agreementAmount, reason:agreementReason.trim()})}), onSuccess: () => {setAgreementOpen(false); refresh()}, onError:error=>handleMutationError(error,'Registrar importe acordado')})
+  const closeWork = useMutation({mutationFn:(target:'COMPLETED'|'CLOSED')=>projectService.transitionStatus(projectId,target), onSuccess:refresh, onError:error=>handleMutationError(error,'Actualizar estado del trabajo')})
   const grants = new Set(user?.permissions ?? [])
-  const evidence = useQuery({queryKey: ['evidence', activeCompanyId, selectedExpenseId], queryFn: () => documentService.listEvidence(activeCompanyId!, 'ACCOUNTING_DOCUMENT', selectedExpenseId!), enabled: Boolean(activeCompanyId && selectedExpenseId && grants.has('evidence:read'))})
+  const evidence = useQuery({queryKey: ['evidence', activeCompanyId, selectedExpenseId], queryFn: () => documentService.listEvidence(activeCompanyId!, 'ACCOUNTING_DOCUMENT', selectedExpenseId!), enabled: Boolean(activeCompanyId && selectedExpenseId && grants.has('document.evidence:read'))})
   const attach = useMutation({mutationFn: () => documentService.uploadEvidence(activeCompanyId!, attachment!, 'PAYMENT_PROOF', 'ACCOUNTING_DOCUMENT', selectedExpenseId!), onSuccess: () => {setAttachment(null); queryClient.invalidateQueries({queryKey:['evidence']})}, onError: error => handleMutationError(error, 'Adjuntar comprobante')})
   const project = useQuery({ queryKey: ['project', projectId], queryFn: () => projectService.get(projectId) })
   const spendingFilters = { search: expenseSearch, dateFrom: expenseFrom, dateTo: expenseTo, workProjectId: expenseWork, status: expenseStatus }
@@ -172,6 +177,21 @@ export function ProjectWorkHome({ projectId }: { projectId: string }) {
     </div>
     {grants.has('treasury.general_expense:create') && !needsAccounts ? <p role="alert">Tu usuario necesita acceso de lectura a las cuentas pagadoras y al catálogo de cuentas para registrar gastos.</p> : null}
     {canActivate ? <Card title="Preparar el proyecto para operar"><p>El proyecto está {lifecycle.data?.currentStatusLabel.toLowerCase()}. Puedes activarlo sin configurar contratos ni fases WBS.</p><Button loading={activate.isPending} onClick={() => activate.mutate()}>Activar proyecto</Button>{activate.error ? <p role="alert">{activate.error.message}</p> : null}</Card> : null}
+    {data.settlement ? <Card title="Resumen del trabajo">
+      <div className="nx-work-phase"><div><strong>Estado operativo</strong><p>{({PLANNING:'Abierta',ACTIVE:'En ejecución',ON_HOLD:'Pausada',COMPLETED:'Terminada técnicamente',CLOSED:'Cerrada',CANCELLED:'Cancelada',ARCHIVED:'Archivada'} as Record<string,string>)[p.status] ?? p.status}</p></div><div><strong>Estado financiero</strong><p>{({UNCONFIRMED:'Importe por confirmar',PENDING:'Pendiente de pago',PAID:'Pagada · pendiente cierre técnico',OVERPAID:'Exceso de pago · revisar',SETTLED:'Liquidada'} as Record<string,string>)[data.settlement.state]}</p></div></div>
+      <div className="nx-home__grid nx-work-summary">
+        <StatCard label="Importe acordado" value={data.settlement.agreedAmount != null ? formatMoney(data.settlement.agreedAmount,data.currencyCode) : 'Por confirmar'}/>
+        <StatCard label="Pagado acumulado" value={formatMoney(data.settlement.paidAmount,data.currencyCode)}/>
+        <StatCard label="Saldo pendiente" value={data.settlement.balance != null ? formatMoney(data.settlement.balance,data.currencyCode) : 'Por confirmar'}/>
+      </div>
+      <p className="nx-field__hint">{data.settlement.basis==='CONTRACT'?'Totales derivados del contrato y sus asignaciones de pago.':'El importe acordado debe incluir el alcance completo de este trabajo. Los pagos vigentes se consultan sin duplicar gastos.'} Cerrar un trabajo no crea ningún pago.</p>
+      <div className="nx-work-actions">
+        {grants.has('project:update') && data.settlement.basis!=='CONTRACT' && !['CLOSED','ARCHIVED','CANCELLED'].includes(p.status) ? <Button variant="secondary" onClick={()=>{setAgreementAmount(data.settlement?.agreedAmount ?? '');setAgreementReason('');setAgreementOpen(true)}}>Definir importe acordado</Button>:null}
+        {grants.has('project:update') && lifecycle.data?.allowedTransitions.some(x=>x.status==='COMPLETED'&&!x.sensitive) ? <Button variant="secondary" loading={closeWork.isPending} onClick={()=>closeWork.mutate('COMPLETED')}>Marcar trabajo terminado</Button>:null}
+        {grants.has('project:update') && data.settlement.state==='SETTLED' && lifecycle.data?.allowedTransitions.some(x=>x.status==='CLOSED'&&!x.sensitive) ? <Button loading={closeWork.isPending} onClick={()=>closeWork.mutate('CLOSED')}>Cerrar fase liquidada</Button>:null}
+      </div>
+      {closeWork.error ? <p role="alert">{closeWork.error.message}</p>:null}
+    </Card>:null}
     <section className="nx-home__grid nx-work-summary" aria-label="Resumen de gastos de la obra">
       <StatCard label="Todos los gastos de esta obra" value={formatMoney(data.totalExpenses, data.currencyCode)} />
       {data.totalPaid != null ? <StatCard label="Pagos vigentes de esta obra" value={formatMoney(data.totalPaid, data.currencyCode)} /> : null}
@@ -232,8 +252,8 @@ export function ProjectWorkHome({ projectId }: { projectId: string }) {
         <p><strong>Fecha:</strong> {selectedExpense.effectiveDate.split('-').reverse().join('/')} · <strong>Importe:</strong> {formatMoney(selectedExpense.amount, data.currencyCode)}</p>
         <p><strong>Factura / recibo del proveedor:</strong> {selectedExpense.supportNumber ?? 'Sin número informado'}</p>
         <p><strong>Estado:</strong> {selectedExpense.status === 'REVERSED' ? 'Revertido' : 'Contabilizado'}</p>
-        {grants.has('evidence:read') ? <section className="nx-payment-support"><strong>Documentos adjuntos</strong>{evidence.isError ? <p role="alert">No se pudieron consultar los archivos.</p> : evidence.isLoading ? <p>Cargando…</p> : !(evidence.data ?? []).length ? <p>Sin documentos adjuntos.</p> : (evidence.data ?? []).map(file => <div key={file.id} className="nx-work-actions"><span>{file.originalFilename}</span><Button variant="secondary" onClick={async () => {try {const result=await documentService.downloadEvidence(file.id); const url=URL.createObjectURL(result.blob); const a=document.createElement('a'); a.href=url; a.download=file.originalFilename; a.click(); window.setTimeout(()=>URL.revokeObjectURL(url),30000)} catch(error) {setReceiptError(error instanceof Error ? error.message : 'No se pudo descargar el documento')}}}>Descargar soporte</Button></div>)}</section> : null}
-        {grants.has('evidence:create') && selectedExpense.status === 'POSTED' ? <div className="nx-work-actions"><label>Adjuntar factura, recibo o respaldo<input type="file" accept="application/pdf,image/*" onChange={e=>setAttachment(e.target.files?.[0] ?? null)} /></label><Button variant="secondary" disabled={!attachment || attach.isPending} onClick={()=>attach.mutate()}>Guardar archivo</Button></div> : null}
+        {grants.has('document.evidence:read') ? <section className="nx-payment-support"><strong>Documentos adjuntos</strong>{evidence.isError ? <p role="alert">No se pudieron consultar los archivos.</p> : evidence.isLoading ? <p>Cargando…</p> : !(evidence.data ?? []).length ? <p>Sin documentos adjuntos.</p> : (evidence.data ?? []).map(file => <div key={file.id} className="nx-work-actions"><span>{file.originalFilename}</span><Button variant="secondary" onClick={async () => {try {const result=await documentService.downloadEvidence(file.id); const url=URL.createObjectURL(result.blob); const a=document.createElement('a'); a.href=url; a.download=file.originalFilename; a.click(); window.setTimeout(()=>URL.revokeObjectURL(url),30000)} catch(error) {setReceiptError(error instanceof Error ? error.message : 'No se pudo descargar el documento')}}}>Descargar soporte</Button></div>)}</section> : null}
+        {grants.has('document.evidence:create') && selectedExpense.status === 'POSTED' ? <div className="nx-work-actions"><label>Adjuntar factura, recibo o respaldo<input type="file" accept="application/pdf,image/*" onChange={e=>setAttachment(e.target.files?.[0] ?? null)} /></label><Button variant="secondary" disabled={!attachment || attach.isPending} onClick={()=>attach.mutate()}>Guardar archivo</Button></div> : null}
         <p className="nx-field__hint">Los gastos contabilizados no pueden borrarse directamente. Las correcciones deben realizarse mediante una reversión autorizada, conservando el historial.</p>
         <div className="nx-work-actions">
           {grants.has('treasury.voucher:read') && selectedExpense.beneficiaryName && selectedExpense.paymentMethod && selectedExpense.status === 'POSTED' ? <Button variant="secondary" loading={receipt.isPending} onClick={() => { setReceiptError(''); receipt.mutate(selectedExpense.id) }}>Ver / descargar comprobante</Button> : null}
@@ -297,6 +317,7 @@ export function ProjectWorkHome({ projectId }: { projectId: string }) {
         <Button type="submit" loading={complete.isPending} disabled={!historicalName.trim() || historicalReason.trim().length < 10 || (['TRANSFER','DEPOSIT','CHECK','CARD'].includes(historicalMethod) && !historicalReference.trim())}>Guardar datos sin contabilizar otro pago</Button>
       </form>
     </Modal> : null}
+    {agreementOpen ? <Modal open title="Importe acordado del trabajo" onClose={()=>setAgreementOpen(false)}><form className="nx-treasury__form" onSubmit={e=>{e.preventDefault();agreement.mutate()}}><p>Registra el total realmente acordado, no el saldo ni la suma estimada de pagos. No crea un asiento ni una obligación duplicada.</p><Input label="Importe total acordado" type="number" min="0.01" step="0.01" value={agreementAmount} onChange={e=>setAgreementAmount(e.target.value)} required/><Input label="Fuente y motivo de confirmación" value={agreementReason} onChange={e=>setAgreementReason(e.target.value)} minLength={10} required/>{agreement.error?<p role="alert">{agreement.error.message}</p>:null}<Button type="submit" disabled={!(Number(agreementAmount)>0)||agreementReason.trim().length<10} loading={agreement.isPending}>Guardar importe acordado</Button></form></Modal>:null}
     {previewUrl ? <Modal open size="wide" title="Comprobante de pago S4P" onClose={() => {URL.revokeObjectURL(previewUrl); setPreviewUrl(null)}}>
       <iframe title="Vista previa del comprobante" src={previewUrl} style={{width:'100%', height:'65vh', border:0}}/>
       <a href={previewUrl} download="S4P-Comprobante.pdf">Descargar PDF</a>
