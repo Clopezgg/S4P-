@@ -244,6 +244,62 @@ def get_summary(db: Session, *, project_id: uuid.UUID) -> ProjectFinancialSummar
     )
 
 
+def work_agreement(db: Session, project) -> dict | None:
+    row = db.scalar(select(AuditLog).where(
+        AuditLog.company_id == project.company_id,
+        AuditLog.entity_type == "project", AuditLog.entity_id == project.id,
+        AuditLog.action == "project.work_agreement.set",
+    ).order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).limit(1))
+    return row.after if row else None
+
+
+def work_settlement(db: Session, project, currency: str, paid: Decimal) -> dict | None:
+    """Technical state and financial settlement are separate; unknown is never zero."""
+    from app.services.project_close_blockers import check_close_blockers
+    from app.models.project import Project
+    if not project.parent_project_id:
+        return None
+    if db.scalar(select(Project.id).where(Project.parent_project_id == project.id).limit(1)):
+        return None
+    contracts = list(db.scalars(select(SupplierContract).where(
+        SupplierContract.company_id == project.company_id,
+        SupplierContract.project_id == project.id,
+        SupplierContract.status.in_(("ACTIVE", "COMPLETED")),
+    )))
+    agreed = None
+    basis = "UNCONFIRMED"
+    paid = Decimal(paid or 0)
+    if contracts:
+        basis = "CONTRACT"
+        if all(contract.currency_code == currency for contract in contracts):
+            agreed = sum((contract.value for contract in contracts), Decimal("0"))
+            contract_ids = [contract.id for contract in contracts]
+            schedules = list(db.scalars(select(ContractPaymentSchedule).where(
+                ContractPaymentSchedule.supplier_contract_id.in_(contract_ids),
+                ContractPaymentSchedule.status != "CANCELLED",
+            )))
+            if len(schedules) == len(contracts):
+                paid = Decimal(db.scalar(select(func.coalesce(func.sum(ContractPaymentAllocation.amount_applied), 0))
+                    .join(ContractPaymentInstallment, ContractPaymentInstallment.id == ContractPaymentAllocation.installment_id)
+                    .where(ContractPaymentInstallment.schedule_id.in_([row.id for row in schedules]),
+                           ContractPaymentAllocation.reversed_at.is_(None))) or 0)
+            else:
+                agreed = None
+    else:
+        agreement = work_agreement(db, project)
+        if agreement and agreement.get("currencyCode") == currency:
+            agreed = Decimal(agreement["agreedAmount"])
+            basis = "CONFIRMED_WORK_TOTAL"
+    balance = agreed - paid if agreed is not None else None
+    state = "UNCONFIRMED" if balance is None else "PENDING" if balance > 0 else "OVERPAID" if balance < 0 else "PAID"
+    if state == "PAID" and project.status in ("COMPLETED", "CLOSED"):
+        blockers = check_close_blockers(db, project_id=project.id, target_status="CLOSED")
+        if not blockers.is_blocked:
+            state = "SETTLED"
+    return {"agreed_amount": agreed, "paid_amount": paid, "balance": balance,
+            "basis": basis, "state": state, "operational_status": project.status}
+
+
 def get_spending(db: Session, *, project_id: uuid.UUID,
                  allowed_project_ids: list[uuid.UUID] | None, include_remittances: bool,
                  offset: int = 0, limit: int = 25,
@@ -355,6 +411,7 @@ def get_spending(db: Session, *, project_id: uuid.UUID,
                                       AccountingDocument.status == "POSTED"))
     return {"project_id": project_id, "currency_code": currency,
             "total_expenses": total, "total_paid": total_paid, "total_remittances": remittances,
+            "settlement": work_settlement(db, project, currency, total_paid),
             "scope_limited": allowed_project_ids is not None,
             "expense_count": count, "filtered_expense_count": filtered_count,
             "filtered_total_expenses": filtered_total, "expenses": expenses,
