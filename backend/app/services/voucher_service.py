@@ -173,14 +173,30 @@ def approval_verification_code(*, document_number: str, approved_by: str | None,
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12].upper()
 
 
+class _LinkedQrDrawing(Drawing):
+    """Verification is available by camera scan or by clicking the QR in a PDF reader."""
+
+    def __init__(self, url: str, size: float):
+        self._verification_url = url
+        widget = qr.QrCodeWidget(url)
+        bounds = widget.getBounds()
+        w = bounds[2] - bounds[0]
+        h = bounds[3] - bounds[1]
+        super().__init__(size, size, transform=[size / w, 0, 0, size / h, 0, 0])
+        self.add(widget)
+
+    def draw(self):
+        super().draw()
+        # Coordinates are relative to this Platypus flowable, not the page.
+        # A borderless URI annotation does not alter the printed layout.
+        self.canv.linkURL(
+            self._verification_url, (0, 0, self.width, self.height),
+            relative=1, thickness=0,
+        )
+
+
 def _qr_flowable(url: str, size: float = 2.6 * cm) -> Drawing:
-    widget = qr.QrCodeWidget(url)
-    bounds = widget.getBounds()
-    w = bounds[2] - bounds[0]
-    h = bounds[3] - bounds[1]
-    drawing = Drawing(size, size, transform=[size / w, 0, 0, size / h, 0, 0])
-    drawing.add(widget)
-    return drawing
+    return _LinkedQrDrawing(url, size)
 
 
 def _resolve_payment_schedule(
