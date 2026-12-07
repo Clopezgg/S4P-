@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import '../projects/ProjectDetailPage.css'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Badge,
@@ -44,6 +45,8 @@ const STATUS_TONE: Record<string, 'success' | 'warning' | 'danger' | 'neutral'> 
 export function ContractPaymentLedgerPage() {
   const queryClient = useQueryClient()
   const [contractSearch, setContractSearch] = useState('')
+  const [selectedContract, setSelectedContract] = useState<string | null>(null)
+  const [selectedAllocationKey, setSelectedAllocationKey] = useState<string | null>(null)
   const [installmentFilter, setInstallmentFilter] = useState('ALL')
   const [prepare, setPrepare] = useState<{
     entry: ContractLedgerEntry
@@ -181,6 +184,10 @@ export function ContractPaymentLedgerPage() {
     )
   }
 
+  const filteredEntries = (query.data?.entries ?? []).filter(entry => [entry.contractNumber, entry.supplierLegalName ?? ''].some(value => value.toLocaleLowerCase().includes(contractSearch.trim().toLocaleLowerCase())))
+  const selectedEntry = filteredEntries.find(entry => entry.scheduleId === selectedContract) ?? filteredEntries[0]
+  const allocationKey = (row: LedgerAllocation) => `${row.sourceType}-${row.sourceId}-${row.installmentSequence}`
+  const selectedAllocation = selectedEntry?.allocations.find(row => allocationKey(row) === selectedAllocationKey)
   const invoiceByInstallment = new Map(
     (invoicesQuery.data ?? [])
       .filter((invoice) => invoice.contractInstallmentId && invoice.status !== 'CANCELLED')
@@ -263,7 +270,7 @@ export function ContractPaymentLedgerPage() {
   const allocationColumns = (entry: ContractLedgerEntry): TableColumn<LedgerAllocation>[] => {
     
     return [
-    { key: 'paymentDate', header: 'Fecha económica', render: (row) => row.paymentDate },
+    { key: 'paymentDate', header: 'Fecha económica', render: (row) => <button type="button" className="nx-signature-inline" onClick={() => setSelectedAllocationKey(allocationKey(row))}>{row.paymentDate}</button> },
     {
       key: 'sourceType',
       header: 'Origen',
@@ -278,7 +285,7 @@ export function ContractPaymentLedgerPage() {
     {
       key: 'amountApplied',
       header: 'Importe aplicado',
-      render: (row) => formatMoney(row.amountApplied, currency),
+      render: (row) => formatMoney(row.amountApplied, entry.currencyCode),
     },
     {
       key: 'bankTransactionReference',
@@ -381,15 +388,20 @@ export function ContractPaymentLedgerPage() {
                 <option value="OVERDUE">Vencidas</option>
               </Select>
             </div>
-            {query.data.entries
-                .filter(entry => [entry.contractNumber, entry.supplierLegalName ?? ''].some(value => value.toLocaleLowerCase().includes(contractSearch.trim().toLocaleLowerCase())))
-                .map((entry: ContractLedgerEntry) => (
+            <div className="nx-signature-contract-workspace">
+              <aside className="nx-signature-panel nx-signature-contract-list" aria-label="Contratos">
+                <header><h2>Contratistas y contratos</h2></header>
+                {filteredEntries.length === 0 ? <p>Sin resultados.</p> : filteredEntries.map(entry => <button type="button" key={entry.scheduleId} aria-pressed={selectedEntry?.scheduleId === entry.scheduleId} onClick={() => {setSelectedContract(entry.scheduleId);setSelectedAllocationKey(null);setEditingAllocation(null)}}>
+                  <strong>{entry.supplierLegalName ?? entry.contractNumber}</strong><small>{entry.contractNumber} · {formatMoney(entry.contractValue, entry.currencyCode)}</small>
+                </button>)}
+              </aside>
+              <div className="nx-signature-contract-detail">
+              {selectedEntry ? [selectedEntry].map((entry: ContractLedgerEntry) => (
                 <Card key={entry.scheduleId}>
                   <header className="nx-page__header">
                     <div>
                       <h2 className="nx-dashboard__subtitle">
-                        {entry.contractNumber}
-                        {entry.supplierLegalName ? ` · ${entry.supplierLegalName}` : ''}
+                        {entry.supplierLegalName ?? entry.contractNumber}
                       </h2>
                       <p className="nx-field__hint">
                         Valor {formatMoney(entry.contractValue, entry.currencyCode)} · Pagado{' '}
@@ -402,6 +414,11 @@ export function ContractPaymentLedgerPage() {
                       </div>
                     </header>
 
+                    <div className="nx-signature-contract-metrics">
+                      <div><small>Valor contractual</small><strong>{formatMoney(entry.contractValue, entry.currencyCode)}</strong></div>
+                      <div><small>Pagado acumulado</small><strong className="nx-signature-paid">{formatMoney(entry.paidAccumulated, entry.currencyCode)}</strong></div>
+                      <div><small>Saldo contractual</small><strong>{formatMoney(entry.contractBalance, entry.currencyCode)}</strong></div>
+                    </div>
                     <h3 className="nx-field__label">Cuotas</h3>
                     <Table
                       columns={installmentColumns(entry)}
@@ -420,7 +437,15 @@ export function ContractPaymentLedgerPage() {
                       emptyMessage="Todavía no se ha aplicado ningún pago a este contrato."
                     />
                   </Card>
-              ))}
+              )) : <p>Selecciona un contrato.</p>}
+              </div>
+              {selectedEntry ? <aside className="nx-signature-panel nx-signature-contract-inspector" aria-label="Detalle contractual">
+                <header><h2>{selectedAllocation ? 'Detalle de aplicación' : 'Información contractual'}</h2>{selectedAllocation ? <button type="button" className="nx-signature-dismiss" aria-label="Cerrar detalle" onClick={() => setSelectedAllocationKey(null)}>×</button> : null}</header>
+                <strong>{selectedEntry.supplierLegalName ?? selectedEntry.contractNumber}</strong>
+                <p>{selectedEntry.contractNumber}</p>
+                {selectedAllocation ? <><dl><div><dt>Fecha</dt><dd>{selectedAllocation.paymentDate}</dd></div><div><dt>Cuota</dt><dd>{selectedAllocation.installmentPeriodLabel}</dd></div><div><dt>Importe aplicado</dt><dd>{formatMoney(selectedAllocation.amountApplied, selectedEntry.currencyCode)}</dd></div><div><dt>Referencia bancaria</dt><dd>{selectedAllocation.bankTransactionReference ?? 'No registrada'}</dd></div><div><dt>Estado</dt><dd><Badge tone={selectedAllocation.reversed ? 'danger' : 'success'}>{selectedAllocation.reversed ? 'Reversado' : 'Vigente'}</Badge></dd></div></dl><p>Una aplicación puede representar una parte de un pago. Los comprobantes se consultan en Tesorería.</p></> : <dl><div><dt>Moneda</dt><dd>{selectedEntry.currencyCode}</dd></div><div><dt>Saldo</dt><dd>{formatMoney(selectedEntry.contractBalance, selectedEntry.currencyCode)}</dd></div><div><dt>Vencido</dt><dd>{formatMoney(selectedEntry.overdueBalance, selectedEntry.currencyCode)}</dd></div></dl>}
+              </aside> : null}
+            </div>
             </>
         )
       ) : null}

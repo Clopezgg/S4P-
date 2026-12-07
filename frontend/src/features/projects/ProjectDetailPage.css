@@ -146,3 +146,16 @@
 @media(max-width:1300px){.nx-signature-dossier__grid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:900px){.nx-signature-dossier{grid-template-columns:minmax(0,1fr)}.nx-signature-inspector{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}}
 @media(max-width:480px){.nx-signature-progress-row{gap:10px}.nx-signature-progress+ .nx-signature-progress{padding-left:10px}.nx-signature-progress strong{font-size:24px}}
+
+.nx-signature-contract-workspace{display:grid;grid-template-columns:minmax(170px,20%) minmax(0,1fr) minmax(200px,23%);gap:12px;align-items:start;margin-top:16px}
+.nx-signature-contract-detail{min-width:0}
+.nx-signature-contract-list button{display:flex;flex-direction:column;gap:6px;text-align:left;padding:11px 8px;width:100%;border:0;border-bottom:1px solid var(--nx-color-border);background:transparent;color:var(--nx-color-text);cursor:pointer;border-radius:5px}
+.nx-signature-contract-list button[aria-pressed=true]{background:var(--nx-table-row-hover);border-left:3px solid var(--nx-color-accent)}
+.nx-signature-contract-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:12px 0;border-block:1px solid var(--nx-color-border);margin:12px 0}
+.nx-signature-contract-metrics div{display:grid;gap:5px}
+.nx-signature-contract-metrics small{color:var(--nx-color-text-muted)}
+.nx-signature-contract-metrics strong{font-size:clamp(13px,1.2vw,20px);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.nx-signature-paid{color:var(--nx-color-positive)}
+.nx-signature-inline{background:none;border:0;color:var(--nx-color-accent);font:inherit;text-decoration:underline;cursor:pointer}
+@media(max-width:1300px){.nx-signature-contract-workspace{grid-template-columns:minmax(160px,23%) minmax(0,1fr)}.nx-signature-contract-inspector{grid-column:2}}
+@media(max-width:800px){.nx-signature-contract-workspace{grid-template-columns:minmax(0,1fr)}.nx-signature-contract-inspector{grid-column:1}.nx-signature-contract-list{max-height:300px;overflow:auto}}

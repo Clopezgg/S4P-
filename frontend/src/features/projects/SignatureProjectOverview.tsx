@@ -45,10 +45,10 @@ export function SignatureProjectOverview({ project, summary, currency, managerNa
     if (!doc.currentVersion || !canEvidence) return
     setDownloadError(false)
     try {
-      const blob = await documentService.downloadEvidence(doc.currentVersion.evidenceId)
+      const { blob, filename } = await documentService.downloadEvidence(doc.currentVersion.evidenceId)
       const url = URL.createObjectURL(blob)
       const link = window.document.createElement('a')
-      link.href = url; link.download = doc.title; link.click()
+      link.href = url; link.download = filename ?? doc.title; link.click()
       window.setTimeout(() => URL.revokeObjectURL(url), 1000)
     } catch { setDownloadError(true) }
   }
