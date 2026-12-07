@@ -862,6 +862,8 @@ function GeneralExpenseModal({
   const [paymentMethod, setPaymentMethod] = useState(treasuryAccounts[0]?.kind === 'BANK' ? 'TRANSFER' : 'CASH')
   const [reference, setReference] = useState('')
   const [observations, setObservations] = useState('')
+  const [supportType, setSupportType] = useState('')
+  const [supportNumber, setSupportNumber] = useState('')
   const [paymentFile, setPaymentFile] = useState<File | null>(null)
   const [postedId, setPostedId] = useState<string | null>(null)
   const [receiptError, setReceiptError] = useState('')
@@ -980,7 +982,7 @@ function GeneralExpenseModal({
               currencyCode: selectedCurrency as string,
               expenseDate,
               description,
-              paymentDetails: { beneficiaryType: selectedBeneficiary?.beneficiaryType ?? beneficiaryType, beneficiaryId: selectedBeneficiary?.id, beneficiaryName: actualName, activity: activity.trim() || undefined, operationType, paymentMethod, reference: reference.trim() || undefined, observations: observations.trim() || undefined },
+              paymentDetails: { beneficiaryType: selectedBeneficiary?.beneficiaryType ?? beneficiaryType, beneficiaryId: selectedBeneficiary?.id, beneficiaryName: actualName, activity: activity.trim() || undefined, operationType, paymentMethod, reference: reference.trim() || undefined, observations: observations.trim() || undefined, supportType: supportType || undefined, supportNumber: supportNumber.trim() || undefined },
               ...(contractGuardMessage && acknowledgeContractGuard
                 ? {
                     acknowledgeContractualConflict: true,
@@ -1117,6 +1119,10 @@ function GeneralExpenseModal({
         <p className="nx-field__hint">
           Retiros de socios, préstamos y reembolsos no deben clasificarse automáticamente como gasto: usa el flujo y la cuenta contable que corresponda a su naturaleza.
         </p>
+        <Select label="Documento del proveedor" value={supportType} onChange={e => setSupportType(e.target.value)}>
+          <option value="">Sin documento informado</option><option value="INVOICE">Factura</option><option value="RECEIPT">Recibo</option><option value="OTHER">Otro respaldo</option>
+        </Select>
+        {supportType ? <Input label="Número de factura / recibo" value={supportNumber} maxLength={100} onChange={e => setSupportNumber(e.target.value)} /> : null}
         <Input label="Observaciones (opcional)" value={observations} maxLength={500} onChange={e => setObservations(e.target.value)} />
         <label className="nx-field">Evidencia del pago (PDF o imagen)<input type="file" accept="application/pdf,image/*" onChange={e => setPaymentFile(e.target.files?.[0] ?? null)} /></label>
         {canVoucher ? <label><input type="checkbox" checked={generateReceipt} onChange={e => setGenerateReceipt(e.target.checked)} /> Generar comprobante PDF al contabilizar</label> : null}
