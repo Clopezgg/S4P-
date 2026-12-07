@@ -588,7 +588,7 @@ def _direct_payment_receipt(document, issuance, details: dict, verify_url: str, 
                      para(reference), _plain_paragraph(money, right)])
         distributions[method] = issuance.amount_snapshot
         highlighted.append(1)
-    table = Table(rows, colWidths=[1, 2.3, 6.3, 3.4, 3.5], repeatRows=1)
+    table = Table(rows, colWidths=[w * cm for w in [1, 2.3, 6.3, 3.4, 3.5]], repeatRows=1)
     commands = [("BACKGROUND", (0, 0), (-1, 0), navy),
                 ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, pale]),
                 ("GRID", (0, 0), (-1, -1), .35, line), ("VALIGN", (0, 0), (-1, -1), "TOP"),
