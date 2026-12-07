@@ -950,7 +950,7 @@ function GeneralExpenseModal({
     {receiptError ? <p role="alert">{receiptError}</p> : null}
     {!uploaded ? <label className="nx-field">Adjuntar evidencia al pago ya registrado<input type="file" accept="application/pdf,image/*" onChange={e => setPaymentFile(e.target.files?.[0] ?? null)} /></label> : <p>Evidencia adjunta.</p>}
     <Button type="button" loading={receiptBusy} disabled={receiptBusy || (!canVoucher && !paymentFile)} onClick={() => void prepareReceipt(postedId)}>Preparar comprobante / evidencia</Button>
-    <Button variant="secondary" onClick={onClose}>Cerrar</Button>
+    <Button variant="secondary" onClick={onClose}>Finalizar</Button>
   </Modal>
   if (expenseAccounts.length === 0 || treasuryAccounts.length === 0) {
     return (
