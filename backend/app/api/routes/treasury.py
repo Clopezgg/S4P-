@@ -1071,6 +1071,8 @@ def download_voucher(
         beneficiary_id = None
         if expense is not None:
             treasury_account_id = expense.treasury_account_id
+    if issued and beneficiary_type and beneficiary_id:
+        _resolve_beneficiary_name(db, company_id=document.company_id, beneficiary_type=beneficiary_type, beneficiary_id=beneficiary_id)
     if issued:
         payment_method = issued.payment_method_snapshot
         resolved_beneficiary = issued.beneficiary_name_snapshot
