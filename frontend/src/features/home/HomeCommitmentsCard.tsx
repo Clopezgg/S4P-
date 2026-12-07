@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { commitmentsService } from '../../services/commitmentsService'
@@ -14,8 +15,10 @@ export function HomeCommitmentsCard({ companyId }: { companyId: string }) {
     queryFn: ({ signal }) => commitmentsService.overview(companyId, 30, signal),
   })
   const lines = Array.isArray(query.data?.lines) ? query.data.lines : []
-  const upcoming = lines.filter(item => item.alertNow).slice(0, 5)
-  const overdue = lines.filter(item => item.daysUntilDue < 0).length
+  const [scope, setScope] = useState<'ALL' | 'PERSONAL' | 'BUSINESS' | 'THIRD_PARTY'>('ALL')
+  const visible = scope === 'ALL' ? lines : lines.filter(item => item.scope === scope)
+  const upcoming = visible.filter(item => item.alertNow).slice(0, 5)
+  const overdue = visible.filter(item => item.daysUntilDue < 0).length
 
   return (
     <section className="nx-home-commitments" aria-label="Compromisos urgentes">
@@ -31,9 +34,17 @@ export function HomeCommitmentsCard({ companyId }: { companyId: string }) {
           <p>No se pudieron consultar los vencimientos. <Link to="/inicio/compromisos">Abrir centro</Link></p>
         ) : (
           <>
+            <label className="s4p-executive__search">Ámbito de compromisos
+              <select value={scope} onChange={event => setScope(event.target.value as typeof scope)}>
+                <option value="ALL">Todos los ámbitos (consulta)</option>
+                <option value="PERSONAL">Personal</option>
+                <option value="BUSINESS">Empresa</option>
+                <option value="THIRD_PARTY">Terceros</option>
+              </select>
+            </label>
             <div className="nx-home-commitments__count">
               <strong>{overdue} vencido(s)</strong>
-              <span>{lines.length} obligaciones registradas para los próximos 30 días y anteriores abiertas</span>
+              <span>{visible.length} obligaciones registradas para los próximos 30 días y anteriores abiertas</span>
             </div>
             {upcoming.length ? upcoming.map(item => (
               <div className="nx-home-commitments__row" key={item.id}>
