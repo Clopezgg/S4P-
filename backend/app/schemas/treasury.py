@@ -74,9 +74,12 @@ class ExpensePaymentDetails(CamelModel):
     payment_method: Literal["CASH", "TRANSFER", "DEPOSIT", "CHECK", "CARD", "OTHER"]
     reference: str | None = Field(default=None, max_length=120)
     observations: str | None = Field(default=None, max_length=500)
+    support_type: Literal['INVOICE','RECEIPT','OTHER'] | None = None
+    support_number: str | None = Field(default=None, max_length=100)
 
 
 class HistoricalPaymentDetailsRequest(ExpensePaymentDetails):
+    payment_method: Literal['CASH','TRANSFER','DEPOSIT','CHECK','CARD','OTHER'] | None = None
     reason: str = Field(min_length=10, max_length=500)
 
 
