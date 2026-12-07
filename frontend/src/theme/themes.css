@@ -1606,3 +1606,53 @@
   border-radius: 0;
   box-shadow: inset 1px 1px #fff;
 }
+
+/* S4P SIGNATURE — approved warm-white, graphite and jade workspace.
+   The existing preset ID is retained for saved preferences and API compatibility. */
+.nx-signature-rail,.nx-signature-wordmark,.nx-signature-search{display:none}
+:root[data-nx-theme='s4p-horizon-light'] body .nx-app-shell{background:#faf9f7}
+:root[data-nx-theme='s4p-horizon-light'] body .nx-sidebar{background:#f8f7f4;color:#252d29;box-shadow:none;border-right:1px solid #e1e4df}
+:root[data-nx-theme='s4p-horizon-light'] body .nx-sidebar__brand{background:transparent;border-color:#e1e4df}
+:root[data-nx-theme='s4p-horizon-light'] body .nx-sidebar__link,
+:root[data-nx-theme='s4p-horizon-light'] body .nx-sidebar__link .nx-icon{color:#252d29;font-weight:500}
+:root[data-nx-theme='s4p-horizon-light'] body .nx-sidebar__link:hover{background:#edf1eb;color:#064b34}
+:root[data-nx-theme='s4p-horizon-light'] body .nx-sidebar__link--active{background:#dceee2;color:#064b34;box-shadow:none;font-weight:650}
+:root[data-nx-theme='s4p-horizon-light'] body .nx-sidebar__link--active .nx-icon{color:#064b34}
+:root[data-nx-theme='s4p-horizon-light'] body .nx-sidebar__link--active::before{display:none}
+:root[data-nx-theme='s4p-horizon-light'] body .nx-sidebar__group-label{color:#5e6a64;letter-spacing:.08em;font-weight:650}
+:root[data-nx-theme='s4p-horizon-light'] body .nx-card,
+:root[data-nx-theme='s4p-horizon-light'] body .nx-stat-card,
+:root[data-nx-theme='s4p-horizon-light'] body .nx-chart-card{box-shadow:none;border-color:#e1e4df}
+:root[data-nx-theme='s4p-horizon-light'] body .nx-stat-card::before{display:none}
+:root[data-nx-theme='s4p-horizon-light'] body .nx-button--primary{background:#075e40;color:#fff;border-color:#075e40}
+:root[data-nx-theme='s4p-horizon-light'] body .nx-topbar{box-shadow:none;background:#faf9f7}
+:root[data-nx-theme='s4p-horizon-light'] body .nx-bottom-nav__item--active{color:#075e40}
+:root[data-nx-theme='s4p-horizon-light'] body .nx-bottom-nav__fab{background:#075e40;color:#fff}
+@media(min-width:1025px){
+ :root[data-nx-theme='s4p-horizon-light'] body .nx-app-shell{grid-template-columns:246px minmax(0,1fr);grid-template-rows:auto 1fr;align-items:start}
+ :root[data-nx-theme='s4p-horizon-light'] body .nx-app-shell__main{display:contents}
+ :root[data-nx-theme='s4p-horizon-light'] body .nx-topbar{grid-column:1/-1;grid-row:1;min-height:60px;padding:8px 20px;z-index:var(--nx-z-sticky)}
+ :root[data-nx-theme='s4p-horizon-light'] body .nx-sidebar{grid-column:1;grid-row:2;top:60px;height:calc(100dvh - 60px);display:grid;grid-template-columns:53px minmax(0,1fr)}
+ :root[data-nx-theme='s4p-horizon-light'] body .nx-sidebar__brand{display:none}
+ :root[data-nx-theme='s4p-horizon-light'] body .nx-sidebar__nav{min-width:0;padding:14px 9px;gap:15px}
+ :root[data-nx-theme='s4p-horizon-light'] body .nx-signature-rail{display:flex;flex-direction:column;align-items:center;gap:12px;padding:16px 6px;border-right:1px solid #e1e4df}
+ :root[data-nx-theme='s4p-horizon-light'] body .nx-signature-rail__link{display:grid;place-items:center;width:36px;height:38px;color:#252d29;border-radius:7px}
+ :root[data-nx-theme='s4p-horizon-light'] body .nx-signature-rail__link:hover,
+ :root[data-nx-theme='s4p-horizon-light'] body .nx-signature-rail__link.is-active{background:#dceee2;color:#064b34}
+ :root[data-nx-theme='s4p-horizon-light'] body .nx-signature-wordmark{display:flex;align-items:center;gap:16px;white-space:nowrap}
+ .nx-signature-wordmark strong{font-size:24px;letter-spacing:-.065em;color:#171b19}
+ .nx-signature-wordmark strong span{color:#075e40}
+ .nx-signature-wordmark>span{font-size:10px;letter-spacing:.22em;border-left:1px solid #cbd1cb;padding-left:14px;font-weight:650}
+ :root[data-nx-theme='s4p-horizon-light'] body .nx-topbar__left{flex:1;min-width:0}
+ :root[data-nx-theme='s4p-horizon-light'] body .nx-topbar__context{max-width:190px}
+ :root[data-nx-theme='s4p-horizon-light'] body .nx-signature-search{display:flex;align-items:center;gap:9px;background:#fff;border:1px solid #d7dcd6;border-radius:7px;padding:8px 12px;min-width:180px;color:#505b56;cursor:pointer;text-align:left}
+ .nx-signature-search kbd{margin-left:auto;font-size:10px;white-space:nowrap}
+ :root[data-nx-theme='s4p-horizon-light'] body .nx-topbar__action--search{display:none}
+ :root[data-nx-theme='s4p-horizon-light'] body .nx-app-shell__content{grid-column:2;grid-row:2;max-width:none;padding:22px 24px 40px}
+}
+@media(min-width:1025px) and (max-width:1450px){
+ .nx-signature-wordmark>span{display:none}
+ :root[data-nx-theme='s4p-horizon-light'] body .nx-signature-search{min-width:125px}
+ :root[data-nx-theme='s4p-horizon-light'] body .nx-topbar__period{display:none}
+}
+@media(prefers-reduced-motion:reduce){:root[data-nx-theme='s4p-horizon-light'] .nx-sidebar__link{transition:none}}

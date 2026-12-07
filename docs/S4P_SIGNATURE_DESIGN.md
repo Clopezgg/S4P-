@@ -1,0 +1,8 @@
+# S4P SIGNATURE — owner-approved visual direction (2026-12-07)
+Reference: combined image of project dossier, contract list, timeline, payment table, related-record inspector. White/ivory, graphite, jade; no fabricated imagery, balances, documents or statuses. Retain original theme ID for existing preferences.
+## Acceptance
+- [x] Initial implementation: warm-light theme, desktop header, permission-filtered workspace rail and existing navigation, search action, real project summary, independent physical and financial progress, milestones, contract allocations, documents and related-record panel.
+- [ ] Complete exact reference layout across all modules: contractor master/detail, receipt preview using real authorized PDF, construction timeline, treasury, assets, home, mobile.
+- [ ] Verify dark theme and saved preferences, keyboard, visual snapshots at desktop/mobile, authenticated journeys, contrast, build and CI on exact SHA; no change to authorization or financial semantics.
+- [ ] Verify production deployment only after existing release gates; no data seeding or destructive migration.
+The document inspector in the initial implementation shows real document metadata and download only; it is not an inline PDF preview. Contract allocations are not unique payment counts. Other modules continue using existing components. No completion claim without evidence.

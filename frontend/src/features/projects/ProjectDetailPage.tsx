@@ -24,6 +24,7 @@ import { projectStatusLabel } from '../../utils/statusLabels'
 import { useActiveContext } from '../context/useActiveContext'
 import { ProjectContractsTab } from './ProjectContractsTab'
 import { ProjectStatusCard } from './ProjectStatusCard'
+import { SignatureProjectOverview } from './SignatureProjectOverview'
 import './ProjectDetailPage.css'
 
 function money(value: string | null, currency: string) {
@@ -331,32 +332,8 @@ export function ProjectDetailPage() {
   const resumenTab = (
     <>
       {financialQuery.isLoading ? <LoadingState label="Calculando resumen financiero…" /> : null}
-      {financialQuery.isError ? (
-        <ErrorState
-          description="No se pudo calcular el resumen financiero."
-          onRetry={() => financialQuery.refetch()}
-        />
-      ) : null}
-      {summary ? (
-        <Card title="Centro de control de la obra">
-          <div className="nx-home__grid">
-            <StatCard label="Presupuesto vigente" value={money(summary.currentBudget, currency)} />
-            <StatCard label="Costo real contable" value={money(summary.actualCost, currency)} />
-            <StatCard label="Saldo de contratos de ejecución" value={money(summary.executionContractBalance, currency)} />
-            <StatCard label="Avance físico" value={percent(summary.progressPercent)} />
-          </div>
-          <p className="nx-field__hint">
-            Los importes provienen de registros reales de la empresa. Abra la pestaña Finanzas para
-            consultar compromisos, pagos, facturación, rentabilidad y control presupuestario.
-          </p>
-          {summary.contractValue === null ? (
-            <p className="nx-field__hint">
-              El valor comercial aparecerá cuando exista un contrato de venta asociado; no se
-              confunde con contratos de ejecución.
-            </p>
-          ) : null}
-        </Card>
-      ) : null}
+      {financialQuery.isError ? <ErrorState description="No se pudo calcular el resumen financiero." onRetry={() => financialQuery.refetch()} /> : null}
+      <SignatureProjectOverview project={project} summary={summary} currency={currency} managerName={managerName} locationText={locationText} onActivate={() => setActiveProject(project.id)} />
     </>
   )
 
@@ -489,12 +466,12 @@ export function ProjectDetailPage() {
   )
 
   return (
-    <div className="nx-object-page">
+    <div className="nx-object-page nx-signature-project">
       <header className="nx-object-header">
         <div className="nx-object-header__top">
           <div>
-            <p className="nx-object-header__eyebrow">Proyecto · {project.code ?? 'sin código'}</p>
-            <h1 className="nx-dashboard__title">{project.name}</h1>
+            <p className="nx-object-header__eyebrow"><Link to="/proyectos">Proyectos</Link> / Expediente maestro · {project.code ?? 'sin código'}</p>
+            <h1 className="nx-dashboard__title nx-signature-project-title">{project.name}</h1>
           </div>
           <div className="nx-object-header__actions">
             <Badge>{projectStatusLabel(project.status)}</Badge>
