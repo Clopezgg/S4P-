@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { executiveWorkspaces } from './ExecutiveModuleDirectory'
+import { executiveWorkspaces } from './executiveWorkspaces'
 
 describe('executiveWorkspaces', () => {
   it('does not expose protected financial or project routes without grants', () => {
