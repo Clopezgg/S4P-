@@ -8,10 +8,10 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_db
 from app.api.deps_correlation import get_correlation_id
 from app.domain.errors import NotAuthorizedError
+from app.models.company import Company
 from app.models.cost_center import CostCenter
 from app.models.crm import Customer
 from app.models.project import Project
-from app.models.company import Company
 from app.models.supplier import SupplierContract
 from app.repositories import project_repository
 from app.schemas.project_control import (
