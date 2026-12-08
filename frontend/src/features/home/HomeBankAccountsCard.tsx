@@ -11,7 +11,7 @@ function mask(reference: string | null): string {
   return '••••' + reference.trim().slice(-4)
 }
 
-type Availability = { treasuryAccountId: string; reservedAmount: string; availableAmount: string }
+type Availability = { treasuryAccountId: string; reservedAmount: string; thirdPartyAmount: string; availableAmount: string }
 
 export function HomeBankAccountsCard({ companyId }: { companyId: string }) {
   const { user } = useAuth()
@@ -34,10 +34,15 @@ export function HomeBankAccountsCard({ companyId }: { companyId: string }) {
   const amounts = new Map((availability.data ?? []).map(row => [row.treasuryAccountId, row]))
   const allAvailable = mayReadRestrictions && !availability.isError && active.length > 0 && active.every(account => {
     const amount = amounts.get(account.id)?.availableAmount
+    const thirdParty = amounts.get(account.id)?.thirdPartyAmount
     return typeof amount === 'string' && /^[+-]?\d+(?:\.\d{1,2})?$/.test(amount)
+      && typeof thirdParty === 'string' && /^[+-]?\d+(?:\.\d{1,2})?$/.test(thirdParty)
   })
   const availableTotals = allAvailable ? sumAccountBalances(active.map(account => ({
     currencyCode: account.currencyCode, balance: amounts.get(account.id)!.availableAmount,
+  }))) : []
+  const thirdPartyTotals = allAvailable ? sumAccountBalances(active.map(account => ({
+    currencyCode: account.currencyCode, balance: amounts.get(account.id)!.thirdPartyAmount,
   }))) : []
   const totals = sumAccountBalances(accounts)
   const groups = groupBankAccounts(accounts)
@@ -50,6 +55,7 @@ export function HomeBankAccountsCard({ companyId }: { companyId: string }) {
           <div className="nx-home__bank-totals" aria-label="Total bancario por moneda">
             {totals.map(({ currency, amount }) => <div key={currency}><span>Total en bancos · {currency}</span><strong>{formatMoney(amount, currency)}</strong></div>)}
             {availableTotals.map(({ currency, amount }) => <div key={currency}><span>Libre de restricciones registradas · {currency}</span><strong className={amount.startsWith('-') ? 'nx-home-amount--out' : 'nx-home-amount--in'}>{formatMoney(amount, currency)}</strong></div>)}
+            {thirdPartyTotals.map(({ currency, amount }) => <div key={`third-${currency}`}><span>Fondos de terceros protegidos · {currency}</span><strong>{formatMoney(amount, currency)}</strong></div>)}
           </div>
           {mayReadRestrictions && !allAvailable && active.length > 0 ? <p>{availability.isError ? 'Disponibilidad no verificada.' : 'Consultando fondos reservados…'}</p> : null}
           <ul className="nx-home__bank-groups">

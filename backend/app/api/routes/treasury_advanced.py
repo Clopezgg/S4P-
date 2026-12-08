@@ -243,9 +243,13 @@ def get_account_availability(
         treasury_account_id=treasury_account_id,
         allowed_project_id=project_id,
     )
+    third_party = treasury_advanced_service.third_party_amount(
+        db, treasury_account_id=treasury_account_id
+    )
     return TreasuryAvailabilityResponse(
         treasury_account_id=treasury_account_id,
         balance=balance,
         reserved_amount=reserved,
+        third_party_amount=third_party,
         available_amount=available,
     )

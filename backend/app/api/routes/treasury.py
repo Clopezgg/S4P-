@@ -844,6 +844,8 @@ def create_fund_restriction(
             restricted_for_project_id=payload.restricted_for_project_id,
             amount=payload.amount,
             description=payload.description,
+            owner_type=payload.owner_type,
+            owner_name=payload.owner_name,
             commit=False,
         )
         audit_service.record(
@@ -855,7 +857,11 @@ def create_fund_restriction(
             company_id=account.company_id,
             project_id=restriction.restricted_for_project_id,
             before=None,
-            after={"amount": str(restriction.amount)},
+            after={
+                "amount": str(restriction.amount),
+                "ownerType": restriction.owner_type,
+                "ownerName": restriction.owner_name,
+            },
             correlation_id=correlation_id,
         )
         db.commit()

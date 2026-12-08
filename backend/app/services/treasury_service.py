@@ -865,12 +865,21 @@ def create_fund_restriction(
     restricted_for_project_id: uuid.UUID | None,
     amount: Decimal,
     description: str,
+    owner_type: str = "OWNED",
+    owner_name: str | None = None,
     commit: bool = True,
 ) -> FundRestriction:
     """IMPORTANTE: esto nunca transfiere la propiedad del dinero al
     proyecto -- Treasury sigue siendo el dueño (CLAUDE.md §7)."""
     if amount <= 0:
         raise InvalidFinancialReferenceError("La restricción requiere amount > 0")
+    if owner_type not in {"OWNED", "THIRD_PARTY"}:
+        raise InvalidFinancialReferenceError("owner_type inválido")
+    normalized_owner = owner_name.strip() if owner_name else None
+    if owner_type == "THIRD_PARTY" and not normalized_owner:
+        raise InvalidFinancialReferenceError(
+            "Los fondos de terceros requieren identificar a su propietario"
+        )
     treasury_account = db.get(TreasuryAccount, treasury_account_id)
     if treasury_account is None:
         raise InvalidFinancialReferenceError("treasury_account_id no existe")
@@ -884,6 +893,8 @@ def create_fund_restriction(
         restricted_for_project_id=restricted_for_project_id,
         amount=amount,
         description=description,
+        owner_type=owner_type,
+        owner_name=normalized_owner,
     )
     db.add(restriction)
     if commit:

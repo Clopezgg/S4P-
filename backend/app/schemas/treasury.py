@@ -202,6 +202,8 @@ class FundRestrictionCreateRequest(CamelModel):
     restricted_for_project_id: uuid.UUID | None = None
     amount: Decimal = Field(gt=0, max_digits=18, decimal_places=2)
     description: str
+    owner_type: Literal["OWNED", "THIRD_PARTY"] = "OWNED"
+    owner_name: str | None = Field(default=None, min_length=1, max_length=255)
 
 
 class FundRestrictionResponse(CamelModel):
@@ -210,6 +212,8 @@ class FundRestrictionResponse(CamelModel):
     restricted_for_project_id: uuid.UUID | None
     amount: Decimal
     description: str
+    owner_type: str
+    owner_name: str | None
     active: bool
 
 

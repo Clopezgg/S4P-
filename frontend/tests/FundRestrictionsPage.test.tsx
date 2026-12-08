@@ -25,7 +25,7 @@ describe('FundRestrictionsPage (§21 — bug de carga de restricciones)', () => 
           if (url.includes('companyId')) return Promise.resolve({ ok: false, status: 422, json: async () => ({ error: { code: 'NXR-422' } }) } as Response)
           return ok([])
         }
-        if (url.includes('/treasury/accounts/t-atl/availability')) return ok({ balance: '1000.00', reservedAmount: '0.00', availableAmount: '1000.00' })
+        if (url.includes('/treasury/accounts/t-atl/availability')) return ok({ balance: '1000.00', reservedAmount: '0.00', thirdPartyAmount: '0.00', availableAmount: '1000.00' })
         return ok([])
       }),
     )

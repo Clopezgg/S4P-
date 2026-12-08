@@ -228,6 +228,43 @@ def test_fund_restriction_never_transfers_money_ownership_to_project(client):
     assert float(balance["balance"]) == 1000.0
 
 
+def test_third_party_funds_are_identified_and_protected(client):
+    login_admin(client)
+    _company, cash, _diff_account, _contributions, _funding_doc = _setup(client)
+
+    missing_owner = client.post(
+        "/api/treasury/fund-restrictions",
+        json={
+            "treasuryAccountId": cash["id"],
+            "amount": "250.00",
+            "description": "Custodia temporal",
+            "ownerType": "THIRD_PARTY",
+        },
+    )
+    assert missing_owner.status_code == 422
+
+    created = client.post(
+        "/api/treasury/fund-restrictions",
+        json={
+            "treasuryAccountId": cash["id"],
+            "amount": "250.00",
+            "description": "Custodia temporal",
+            "ownerType": "THIRD_PARTY",
+            "ownerName": "Propietario verificado",
+        },
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["ownerType"] == "THIRD_PARTY"
+    assert created.json()["ownerName"] == "Propietario verificado"
+
+    availability = client.get(
+        f"/api/treasury/accounts/{cash['id']}/availability"
+    )
+    assert availability.status_code == 200, availability.text
+    assert availability.json()["thirdPartyAmount"] == "250.00"
+    assert availability.json()["availableAmount"] == "750.00"
+
+
 def test_voucher_pdf_is_generated_for_a_treasury_outflow(client):
     """Orden maestra §71: comprobante PDF vectorial real, no captura. Solo
     para un OUTFLOW de tesorería (dinero que sale del banco)."""
