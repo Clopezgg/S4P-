@@ -18,6 +18,11 @@ from app.models.role import Role
 # procurement/inventory (Track C). No se inventan permisos para recursos que
 # todavía no existen.
 _BASE_PERMISSIONS: tuple[tuple[str, str, str], ...] = (
+    # SYS / ROOT OWNER.  Configuration authority does not grant financial
+    # posting, reversal, or unrestricted data access by itself.
+    ("sys.module", "read", "Ver configuración dinámica de módulos"),
+    ("sys.module", "manage", "Configurar visibilidad y orden de módulos"),
+    ("sys.root_owner", "manage", "Administrar controles ROOT OWNER"),
     ("core.company", "create", "Crear compañías"),
     ("core.company", "read", "Ver compañías"),
     ("core.company", "update", "Actualizar datos de una compañía (Settings)"),
@@ -250,6 +255,7 @@ _BASE_PERMISSIONS: tuple[tuple[str, str, str], ...] = (
 # Accountant normal no debe poder escribir en una company a la que no fue
 # asignado explícitamente.
 _ROLE_GRANTS: dict[str, tuple[tuple[str, str, str], ...]] = {
+    "Root Owner": tuple((resource, action, SCOPE_ANY) for resource, action, _ in _BASE_PERMISSIONS),
     "Administrator": tuple((resource, action, SCOPE_ANY) for resource, action, _ in _BASE_PERMISSIONS),
     "Finance Manager": (
         ("project", "read", SCOPE_OWN),
