@@ -46,6 +46,7 @@ export interface CreateGeneralExpensePayload {
   description: string
   /** ORDEN MAESTRA §21 — reconocer explícitamente que este gasto NO
    *  corresponde a una obligación contractual abierta del proyecto. */
+  paymentDetails?: { beneficiaryType: string; beneficiaryId?: string; beneficiaryName: string; activity?: string; operationType: string; paymentMethod: string; reference?: string; observations?: string; supportType?: string; supportNumber?: string }
   acknowledgeContractualConflict?: boolean
   contractualConflictReason?: string
 }

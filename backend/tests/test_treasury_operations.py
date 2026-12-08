@@ -1328,3 +1328,66 @@ def test_voucher_pdf_embeds_qr_verification_url_and_the_token_resolves(client):
     # Token inválido -> 404 humano.
     bad = client.get("/api/verificar/comprobante/no-existe-este-token")
     assert bad.status_code == 404
+
+
+def test_payment_details_are_saved_and_receipt_uses_original_beneficiary(client):
+    login_admin(client)
+    company, cash, expense_gl, _, _ = _setup(client)
+    payload = {
+        "companyId": company["id"],
+        "treasuryAccountId": cash["id"],
+        "expenseAccountId": expense_gl["id"],
+        "category": "materiales",
+        "amount": "45.00",
+        "currencyCode": "HNL",
+        "expenseDate": "2026-01-15",
+        "description": "Fabricación QA",
+        "paymentDetails": {
+            "beneficiaryType": "PERSON",
+            "beneficiaryName": "Beneficiario original QA",
+            "activity": "Herrería",
+            "operationType": "PARTIAL",
+            "paymentMethod": "CASH",
+            "reference": "REC-QA-45",
+        },
+    }
+    created = client.post("/api/treasury/general-expenses", json=payload)
+    assert created.status_code == 201, created.text
+    doc_id = created.json()["accountingDocumentId"]
+    pdf = client.get(f"/api/treasury/vouchers/{doc_id}?beneficiary=NombreIncorrecto&paymentMethod=TRANSFER")
+    assert pdf.status_code == 200, pdf.text
+    assert pdf.content.startswith(b"%PDF")
+    output = pdf.content.decode("latin-1")
+    assert "Beneficiario original QA" in output
+    assert "NombreIncorrecto" not in output
+    assert "REC-QA-45" in output
+    assert "ACUSE DE RECEPCI" in output
+    # Method/account mismatch is rejected by the real service.
+    payload["paymentDetails"]["paymentMethod"] = "TRANSFER"
+    rejected = client.post("/api/treasury/general-expenses", json=payload)
+    assert rejected.status_code == 422, rejected.text
+
+
+def test_historical_payment_details_do_not_change_cash_or_create_second_journal(client):
+    login_admin(client)
+    company, cash, _, _, _ = _setup(client)
+    doc_id = _outflow_document(client, company, cash, amount="40.00")
+    account_url = f"/api/treasury/accounts?companyId={company['id']}"
+    before = next(row for row in client.get(account_url).json() if row["id"] == cash["id"])
+    url = f"/api/treasury/general-expenses/documents/{doc_id}/payment-details"
+    data = {
+        "beneficiaryType": "PERSON",
+        "beneficiaryName": "Herrero histórico QA",
+        "paymentMethod": "CASH",
+        "operationType": "PARTIAL",
+        "reference": "QA-HIST-01",
+        "reason": "Completar datos del comprobante original",
+    }
+    saved = client.patch(url, json=data)
+    assert saved.status_code == 200, saved.text
+    assert client.patch(url, json=data).status_code == 409
+    after = next(row for row in client.get(account_url).json() if row["id"] == cash["id"])
+    assert before["balance"] == after["balance"]
+    pdf = client.get(f"/api/treasury/vouchers/{doc_id}")
+    assert pdf.status_code == 200, pdf.text
+    assert b"QA-HIST-01" in pdf.content

@@ -217,3 +217,44 @@ def test_legacy_remittance_fingerprint_and_setup_payload_remain_compatible(clien
     payload['project']['parentProjectId'] = None
     retry = client.post('/api/projects/setup-runs', json=payload, headers=headers)
     assert retry.status_code == 201 and retry.json()['id'] == setup.json()['id']
+
+
+def test_work_settlement_and_batch_beneficiary_preserve_accounting(client, db_session):
+    login_admin(client)
+    company, cash, account, _capital, _ = _setup(client)
+    house = project(client, company, 'Casa QA')
+    work = project(client, company, 'Verjas QA', house['id'])
+    other = project(client, company, 'Otro trabajo QA', house['id'])
+    one = expense(client, company, cash, account, work, '40.00')
+    two = expense(client, company, cash, account, work, '60.00')
+    outside = expense(client, company, cash, account, other, '5.00')
+    ids = [one['accountingDocumentId'], two['accountingDocumentId']]
+    url = f"/api/projects/{work['id']}/spending"
+    before = client.get(url).json()
+    assert before['settlement']['state'] == 'UNCONFIRMED'
+    assert Decimal(before['totalPaid']) == Decimal('100.00')
+    payload = {'projectId':work['id'], 'documentIds':ids,
+               'beneficiaryName':'Herrero QA', 'activity':'Soldador',
+               'reason':'Confirmación del beneficiario histórico'}
+    batch_url = '/api/treasury/general-expenses/beneficiaries'
+    bad = client.patch(batch_url, json={**payload,'documentIds':ids+[outside['accountingDocumentId']]})
+    assert bad.status_code == 409, bad.text
+    assert all(not row['beneficiaryName'] for row in client.get(url).json()['expenses'])
+    done = client.patch(batch_url, json=payload)
+    assert done.status_code == 200, done.text
+    assert done.json()['updatedCount'] == 2
+    assert client.patch(batch_url, json=payload).status_code == 409
+    after = client.get(url).json()
+    assert all(row['beneficiaryName'] == 'Herrero QA' and not row['paymentMethod'] for row in after['expenses'])
+    assert Decimal(after['totalExpenses']) == Decimal(before['totalExpenses'])
+    assert Decimal(after['totalPaid']) == Decimal(before['totalPaid'])
+    result = client.patch(f"/api/projects/{work['id']}/work-agreement", json={'agreedAmount':'100.00','reason':'Cotización confirmada del trabajo'})
+    assert result.status_code == 200, result.text
+    assert client.get(url).json()['settlement']['state'] == 'PAID'
+    assert client.post(f"/api/projects/{work['id']}/status", json={'status':'COMPLETED'}).status_code == 200
+    settlement = client.get(url).json()['settlement']
+    assert settlement['state'] == 'SETTLED'
+    assert Decimal(settlement['balance']) == 0
+    reversed_payment = client.post(f"/api/accounting/journal-entries/{ids[0]}/reverse", json={'reason':'Anulación de prueba'})
+    assert reversed_payment.status_code == 200, reversed_payment.text
+    assert client.get(url).json()['settlement']['state'] == 'PENDING'

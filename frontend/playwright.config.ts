@@ -23,6 +23,8 @@ const E2E_FRONTEND_URL = `http://${E2E_LOOPBACK_HOST}:${E2E_FRONTEND_PORT}`
 const E2E_BACKEND_URL = `http://${E2E_LOOPBACK_HOST}:${E2E_BACKEND_PORT}`
 const E2E_AZURE_STORAGE_CONNECTION_STRING = process.env.E2E_AZURE_STORAGE_CONNECTION_STRING ?? ''
 const E2E_SERVE_BUILD = process.env.E2E_SERVE_BUILD === '1'
+// Existing local fixture; expose it to the test worker without duplicating it in specs.
+process.env.E2E_ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? "NexoraAdmin123!"
 
 // Playwright evaluates this config separately for the web server and worker.
 // The token must therefore be reproducible by both processes; the server still
@@ -80,9 +82,10 @@ export default defineConfig({
       // Fresh DB real (drop+create) en cada corrida, luego el mismo
       // comando que backend/Dockerfile's CMD: alembic upgrade head sobre
       // una DB vacía (fresh-install path real) antes de servir.
-      command: `dropdb --if-exists nexora_e2e && createdb nexora_e2e && cd ../backend && DATABASE_URL=postgresql+psycopg://nexora@localhost:5432/nexora_e2e FRONTEND_URL=${E2E_FRONTEND_URL} BOOTSTRAP_ADMIN_EMAIL=admin@nexora.group BOOTSTRAP_ADMIN_PASSWORD=NexoraAdmin123! APP_ENV=development ./.venv/bin/alembic upgrade head && DATABASE_URL=postgresql+psycopg://nexora@localhost:5432/nexora_e2e FRONTEND_URL=${E2E_FRONTEND_URL} BOOTSTRAP_ADMIN_EMAIL=admin@nexora.group BOOTSTRAP_ADMIN_PASSWORD=NexoraAdmin123! APP_ENV=development ./.venv/bin/uvicorn app.main:app --port ${E2E_BACKEND_PORT}`,
+      command: `dropdb --if-exists nexora_e2e && createdb nexora_e2e && cd ../backend && DATABASE_URL=postgresql+psycopg://nexora@localhost:5432/nexora_e2e FRONTEND_URL=${E2E_FRONTEND_URL} BOOTSTRAP_ADMIN_EMAIL=admin@nexora.group APP_ENV=development ./.venv/bin/alembic upgrade head && DATABASE_URL=postgresql+psycopg://nexora@localhost:5432/nexora_e2e FRONTEND_URL=${E2E_FRONTEND_URL} BOOTSTRAP_ADMIN_EMAIL=admin@nexora.group APP_ENV=development ./.venv/bin/uvicorn app.main:app --port ${E2E_BACKEND_PORT}`,
       env: {
         ...process.env,
+        BOOTSTRAP_ADMIN_PASSWORD: process.env.E2E_ADMIN_PASSWORD,
         EDIT_ACCESS_TOKEN_SALT: E2E_EDIT_ACCESS_SALT,
         EDIT_ACCESS_TOKEN_DIGEST: E2E_EDIT_ACCESS_DIGEST,
         EVIDENCE_BACKEND: E2E_AZURE_STORAGE_CONNECTION_STRING ? 'azure_blob' : 'none',

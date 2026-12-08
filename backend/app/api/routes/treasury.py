@@ -16,6 +16,7 @@ from app.models.supplier import Supplier
 from app.models.treasury import (
     BankStatementLine,
     FundRestriction,
+    GeneralExpense,
     Remittance,
     TreasuryAccount,
 )
@@ -33,6 +34,8 @@ from app.schemas.treasury import (
     FundRestrictionResponse,
     GeneralExpenseCreateRequest,
     GeneralExpenseResponse,
+    HistoricalBeneficiaryBatchRequest,
+    HistoricalPaymentDetailsRequest,
     ReconciliationMatchRequest,
     RemittanceCreateRequest,
     RemittanceResponse,
@@ -272,6 +275,8 @@ def create_general_expense(
         action="create",
         company_id=payload.company_id,
     )
+    if payload.project_id is not None:
+        assert_project_access(db, user_id=user.id, resource='project', action='read', project_id=payload.project_id)
     outcome = None
     try:
         if idempotency_key:
@@ -279,10 +284,22 @@ def create_general_expense(
                 db,
                 key=idempotency_key,
                 command="treasury.general_expense.create",
-                payload=payload.model_dump(mode="json"),
+                payload=payload.model_dump(mode="json", exclude={"payment_details"} if payload.payment_details is None else set()),
             )
             if outcome.is_replay:
                 return GeneralExpenseResponse.model_validate(outcome.record.result)
+        payment = None
+        if payload.payment_details is not None:
+            details = payload.payment_details
+            payment = details.model_dump(mode='json', by_alias=True)
+            if details.beneficiary_type in ('SUPPLIER', 'WORKER', 'CUSTOMER'):
+                if details.beneficiary_id is None:
+                    raise HTTPException(422, 'Selecciona el beneficiario registrado.')
+                payment['beneficiaryName'] = _resolve_beneficiary_name(db, company_id=payload.company_id, beneficiary_type=details.beneficiary_type, beneficiary_id=details.beneficiary_id)
+            elif details.beneficiary_id is not None:
+                raise HTTPException(422, 'El beneficiario ocasional no admite un identificador de catálogo.')
+            if not payment['beneficiaryName'].strip():
+                raise HTTPException(422, 'Indica a quién se pagó.')
         expense = treasury_service.register_general_expense(
             db,
             company_id=payload.company_id,
@@ -297,6 +314,7 @@ def create_general_expense(
             description=payload.description,
             acknowledge_contractual_conflict=payload.acknowledge_contractual_conflict,
             contractual_conflict_reason=payload.contractual_conflict_reason,
+            payment_details=payment,
             commit=False,
         )
         audit_service.record(
@@ -310,6 +328,7 @@ def create_general_expense(
             after={
                 "amount": str(expense.amount),
                 "category": expense.category,
+                "paymentDetails": payment,
                 "scope": payload.scope,
                 "projectId": str(payload.project_id) if payload.project_id else None,
                 "contractualConflictOverrideReason": (
@@ -334,6 +353,104 @@ def create_general_expense(
     except Exception:
         db.rollback()
         raise
+
+
+@router.patch("/general-expenses/beneficiaries")
+def identify_historical_beneficiaries(payload: HistoricalBeneficiaryBatchRequest,
+                                      db: Session = Depends(get_db),
+                                      user=Depends(require_permission("treasury.general_expense", "create")),
+                                      correlation_id: str = Depends(get_correlation_id)):
+    assert_project_access(db, user_id=user.id, resource="project", action="read", project_id=payload.project_id)
+    if len(set(payload.document_ids)) != len(payload.document_ids) or not payload.beneficiary_name.strip() or len(payload.reason.strip()) < 10:
+        raise HTTPException(422, "Revisa la selección, el beneficiario y el motivo.")
+    docs = list(db.scalars(select(AccountingDocument).where(
+        AccountingDocument.id.in_(payload.document_ids),
+        AccountingDocument.project_id == payload.project_id,
+        AccountingDocument.status == "POSTED",
+    ).order_by(AccountingDocument.id).with_for_update()))
+    if len(docs) != len(payload.document_ids):
+        raise HTTPException(409, "Algún movimiento no pertenece al trabajo o no está vigente.")
+    for doc in docs:
+        assert_company_access(db, user_id=user.id, resource="treasury.general_expense", action="create", company_id=doc.company_id)
+        expense = db.scalar(select(GeneralExpense.id).where(GeneralExpense.accounting_document_id == doc.id, GeneralExpense.company_id == doc.company_id))
+        if expense is None or treasury_service.recorded_payment_details(db, doc) or db.scalar(select(VoucherIssuance.id).where(VoucherIssuance.accounting_document_id == doc.id)):
+            raise HTTPException(409, "Todos los movimientos seleccionados deben ser gastos históricos sin beneficiario ni comprobante emitido.")
+        audit_service.record(db, actor_user_id=user.id, action="treasury.payment_details.complete",
+            entity_type="accounting_document", entity_id=doc.id, company_id=doc.company_id,
+            project_id=doc.project_id, before=None, after={"reason":payload.reason.strip(), "paymentDetails":{
+                "beneficiaryType":"PERSON", "beneficiaryName":payload.beneficiary_name.strip(),
+                "activity":payload.activity, "paymentMethod":None, "operationType":None,
+            }}, correlation_id=correlation_id)
+    db.commit()
+    return {"updatedCount":len(docs)}
+
+
+@router.patch("/general-expenses/documents/{document_id}/payment-details")
+def complete_historical_payment_details(
+    document_id: uuid.UUID,
+    payload: HistoricalPaymentDetailsRequest,
+    db: Session = Depends(get_db),
+    user=Depends(require_permission("treasury.general_expense", "create")),
+    correlation_id: str = Depends(get_correlation_id),
+):
+    """Complete facts missing from a legacy payment; no new accounting entry."""
+    document = db.scalar(select(AccountingDocument).where(
+        AccountingDocument.id == document_id
+    ).with_for_update())
+    if document is None:
+        raise HTTPException(404, "Documento no encontrado.")
+    assert_company_access(db, user_id=user.id, resource="treasury.general_expense",
+                          action="create", company_id=document.company_id)
+    if document.project_id is not None:
+        assert_project_access(db, user_id=user.id, resource="project", action="read",
+                              project_id=document.project_id)
+    expense = db.scalar(select(GeneralExpense).where(
+        GeneralExpense.accounting_document_id == document.id,
+        GeneralExpense.company_id == document.company_id,
+    ))
+    if expense is None or document.status != "POSTED":
+        raise HTTPException(409, "Solo se pueden completar gastos generales contabilizados.")
+    previous = treasury_service.recorded_payment_details(db, document)
+    if previous and previous.get("paymentMethod"):
+        raise HTTPException(409, "Este pago ya tiene datos completos.")
+    if db.scalar(select(VoucherIssuance.id).where(
+        VoucherIssuance.accounting_document_id == document.id
+    )):
+        raise HTTPException(409, "Ya existe un comprobante emitido; se requiere una corrección documental autorizada.")
+    details = payload.model_dump(mode="json", by_alias=True, exclude={"reason"})
+    if payload.beneficiary_type in ("SUPPLIER", "WORKER", "CUSTOMER"):
+        if payload.beneficiary_id is None:
+            raise HTTPException(422, "Selecciona el beneficiario registrado.")
+        details["beneficiaryName"] = _resolve_beneficiary_name(
+            db, company_id=document.company_id, beneficiary_type=payload.beneficiary_type,
+            beneficiary_id=payload.beneficiary_id,
+        )
+    elif payload.beneficiary_id is not None:
+        raise HTTPException(422, "Identificador de beneficiario no válido.")
+    details["beneficiaryName"] = details["beneficiaryName"].strip()
+    if not details["beneficiaryName"] or len(payload.reason.strip()) < 10:
+        raise HTTPException(422, "Indica beneficiario y motivo de la actualización.")
+    account = db.scalar(select(TreasuryAccount).where(
+        TreasuryAccount.id == expense.treasury_account_id
+    ).with_for_update())
+    if account is None or account.company_id != document.company_id:
+        raise HTTPException(409, "La cuenta pagadora original no está disponible.")
+    if details.get("paymentMethod"):
+        treasury_service.validate_payment_method(db, account, details, exclude_document_id=document.id)
+    elif not previous and not details.get("beneficiaryName"):
+        raise HTTPException(422, "Identifica el beneficiario.")
+    if previous and previous.get("beneficiaryName") != details.get("beneficiaryName"):
+        raise HTTPException(409, "El beneficiario ya identificado no puede cambiar en esta operación.")
+    audit_service.record(
+        db, actor_user_id=user.id, action="treasury.payment_details.complete",
+        entity_type="accounting_document", entity_id=document.id,
+        company_id=document.company_id, project_id=document.project_id,
+        before={"paymentDetails": previous} if previous else None,
+        after={"paymentDetails": details, "reason": payload.reason.strip()},
+        correlation_id=correlation_id,
+    )
+    db.commit()
+    return {"accountingDocumentId": str(document.id), "paymentDetails": details}
 
 
 @router.post("/transfers", response_model=TreasuryTransferResponse, status_code=201)
@@ -947,7 +1064,7 @@ def download_voucher(
     user_id: uuid.UUID = Depends(get_current_user_id),
     user=Depends(require_permission("treasury.voucher", "read")),
 ) -> Response:
-    document = db.get(AccountingDocument, accounting_document_id)
+    document = db.scalar(select(AccountingDocument).where(AccountingDocument.id == accounting_document_id).with_for_update())
     if document is None:
         raise InvalidFinancialReferenceError(
             f"AccountingDocument {accounting_document_id} no existe"
@@ -978,7 +1095,25 @@ def download_voucher(
     # Beneficiario: preferimos el registro real (Supplier/Worker/Customer);
     # el texto libre `beneficiary` solo se usa como fallback.
     issued = db.scalar(select(VoucherIssuance).where(VoucherIssuance.accounting_document_id == document.id))
-    if issued and not (beneficiary_type or beneficiary_id or beneficiary or payment_method):
+    if document.project_id is not None:
+        assert_project_access(db, user_id=user.id, resource="project", action="read", project_id=document.project_id)
+    expense = db.scalar(select(GeneralExpense).where(
+        GeneralExpense.accounting_document_id == document.id,
+        GeneralExpense.company_id == document.company_id,
+    ))
+    payment = treasury_service.recorded_payment_details(db, document)
+    if payment:
+        beneficiary = payment['beneficiaryName']
+        payment_method = payment.get('paymentMethod')
+        if not payment_method and not issued:
+            raise HTTPException(422, 'Completa el método real de pago antes de emitir el comprobante.')
+        beneficiary_type = None
+        beneficiary_id = None
+        if expense is not None:
+            treasury_account_id = expense.treasury_account_id
+    if issued and beneficiary_type and beneficiary_id:
+        _resolve_beneficiary_name(db, company_id=document.company_id, beneficiary_type=beneficiary_type, beneficiary_id=beneficiary_id)
+    if issued:
         payment_method = issued.payment_method_snapshot
         resolved_beneficiary = issued.beneficiary_name_snapshot
     elif beneficiary_type and beneficiary_id:
@@ -1022,7 +1157,7 @@ def download_voucher(
     # documento contable de este comprobante.
     if not payment_method or not payment_method.strip():
         raise HTTPException(422, "Indica el método de pago.")
-    if payment_method.strip().upper() in _METHODS_REQUIRING_EVIDENCE:
+    if not issued and (payment_method.strip().upper() in _METHODS_REQUIRING_EVIDENCE or (payment and payment_method == 'CARD')):
         has_evidence = (
             db.query(Evidence.id)
             .filter(
@@ -1053,6 +1188,7 @@ def download_voucher(
             payment_method=payment_method,
             bank_label=bank_label,
             bank_reference=bank_reference,
+            transaction_reference=payment.get('reference') if payment else None,
         )
     except ValueError as error:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error

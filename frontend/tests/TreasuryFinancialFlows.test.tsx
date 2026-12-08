@@ -99,11 +99,14 @@ describe('Treasury financial flow corrections', () => {
     expect(screen.queryByLabelText(/^proyecto$/i)).not.toBeInTheDocument()
     await userEvent.selectOptions(screen.getByLabelText(/alcance del gasto/i), 'PROJECT')
     await userEvent.selectOptions(await screen.findByLabelText(/^proyecto$/i), 'p1')
+    await userEvent.type(screen.getByLabelText(/nombre del beneficiario/i), 'Gasolinera QA')
+    await userEvent.selectOptions(screen.getByLabelText(/método de pago/i), 'TRANSFER')
+    await userEvent.type(screen.getByLabelText(/referencia del pago/i), 'REF-QA-123')
     await userEvent.type(screen.getByLabelText(/descripción/i), 'Gasolina de la obra')
     await userEvent.type(screen.getByLabelText(/monto/i), '750')
     await userEvent.click(screen.getByRole('button', { name: /^registrar salida$/i }))
 
-    await waitFor(() => expect(posted).toMatchObject({ scope: 'PROJECT', projectId: 'p1', treasuryAccountId: 't-atl' }))
+    await waitFor(() => expect(posted).toMatchObject({ scope: 'PROJECT', projectId: 'p1', treasuryAccountId: 't-atl', paymentDetails: { beneficiaryName: 'Gasolinera QA', paymentMethod: 'TRANSFER', reference: 'REF-QA-123' } }))
   })
 
   it('lets the user choose the actual bank and explicit method when paying a supplier invoice', async () => {

@@ -274,6 +274,8 @@ def test_residential_cycle_approval_payment_pdf_reconciliation_reversal(migrated
             VoucherVerification.accounting_document_id == uuid.UUID(payment['accountingDocumentId'])))
         verification_url = f'/verificar/comprobante/{token.token}'
         receipt_number, receipt_code = token.document_number, token.verification_code
+    # A clickable PDF URI must coexist with the printed verification QR.
+    assert b'/URI' in pdf.content
     assert verification_url.encode() in pdf.content
     original_verification = call('GET', verification_url)
     assert original_verification['verified'] is True

@@ -17,6 +17,9 @@ import {
   Table,
   type TableColumn,
 } from '../../design-system'
+import { voucherService } from '../../services/voucherService'
+import { documentService } from '../../services/documentService'
+import { BeneficiaryQuickCreate } from './BeneficiaryQuickCreate'
 import { ApiError } from '../../services/httpClient'
 import { masterDataService } from '../../services/masterDataService'
 import { projectService } from '../../services/projectService'
@@ -856,6 +859,29 @@ function GeneralExpenseModal({
   const queryClient = useQueryClient()
   const { activeCompany } = useActiveCompany()
   const submissionRef = useRef<{ payload: string; key: string } | null>(null)
+  const [beneficiaryKey, setBeneficiaryKey] = useState('')
+  const [beneficiaryType, setBeneficiaryType] = useState('PERSON')
+  const [beneficiaryName, setBeneficiaryName] = useState('')
+  const [activity, setActivity] = useState('')
+  const [operationType, setOperationType] = useState('DIRECT')
+  const [paymentMethod, setPaymentMethod] = useState(treasuryAccounts[0]?.kind === 'BANK' ? 'TRANSFER' : 'CASH')
+  const [reference, setReference] = useState('')
+  const [observations, setObservations] = useState('')
+  const [supportType, setSupportType] = useState('')
+  const [supportNumber, setSupportNumber] = useState('')
+  const [paymentFile, setPaymentFile] = useState<File | null>(null)
+  const [postedId, setPostedId] = useState<string | null>(null)
+  const [receiptError, setReceiptError] = useState('')
+  const [receiptBusy, setReceiptBusy] = useState(false)
+  const [uploaded, setUploaded] = useState(false)
+  const [generateReceipt, setGenerateReceipt] = useState(true)
+  const { user } = useAuth()
+  const grants = new Set(user?.permissions ?? [])
+  const canVoucher = grants.has('treasury.voucher:read')
+  const beneficiaries = useQuery({ queryKey: ['treasury','beneficiaries',companyId], queryFn: () => voucherService.listBeneficiaries(companyId), enabled: canVoucher })
+  const beneficiaryOptions = Array.isArray(beneficiaries.data) ? beneficiaries.data : []
+  const selectedBeneficiary = beneficiaryOptions.find(b => b.beneficiaryType + ':' + b.id === beneficiaryKey)
+  const actualName = selectedBeneficiary?.name || (beneficiaryType === 'CONSUMER' ? beneficiaryName.trim() || 'Consumidor final (comercio no identificado)' : beneficiaryName.trim())
   const [scope, setScope] = useState<'GENERAL' | 'PROJECT'>(initialProject ? 'PROJECT' : 'GENERAL')
   const [projectId, setProjectId] = useState(initialProject?.id ?? '')
   const [treasuryAccountId, setTreasuryAccountId] = useState(treasuryAccounts[0]?.id ?? '')
@@ -883,6 +909,24 @@ function GeneralExpenseModal({
   const selectedTreasuryAccount = treasuryAccounts.find((account) => account.id === treasuryAccountId)
   const selectedCurrency = selectedTreasuryAccount?.currencyCode
   const destination = projects.find(project => project.id === projectId)
+  const referenceRequired = ['TRANSFER','DEPOSIT','CHECK','CARD'].includes(paymentMethod)
+  const methodCompatible = paymentMethod === 'CASH' ? selectedTreasuryAccount?.kind === 'CASH' : referenceRequired ? selectedTreasuryAccount?.kind === 'BANK' : true
+  async function prepareReceipt(documentId: string, downloadPdf = true) {
+    setReceiptBusy(true); setReceiptError('')
+    try {
+      if (paymentFile && !uploaded) {
+        await documentService.uploadEvidence(companyId, paymentFile, 'PAYMENT_PROOF', 'ACCOUNTING_DOCUMENT', documentId)
+        setUploaded(true)
+      }
+      if (downloadPdf && canVoucher) {
+        const blob = await voucherService.download(documentId, {})
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement('a'); a.href = url; a.download = 'S4P-Comprobante.pdf'; a.click()
+        window.setTimeout(() => URL.revokeObjectURL(url), 30000)
+      }
+    } catch (error) { setReceiptError(error instanceof Error ? error.message : 'No se pudo preparar el comprobante.') }
+    finally { setReceiptBusy(false) }
+  }
   const compatibleCurrency = scope !== 'PROJECT' || !destination?.currencyCode || destination.currencyCode === selectedCurrency
 
   const mutation = useMutation({
@@ -893,11 +937,13 @@ function GeneralExpenseModal({
       payload: CreateGeneralExpensePayload
       idempotencyKey: string
     }) => treasuryService.createGeneralExpense(payload, idempotencyKey),
-    onSuccess: () => {
+    onSuccess: (saved) => {
       queryClient.invalidateQueries({ queryKey: ['treasury', 'accounts'] })
       queryClient.invalidateQueries({ queryKey: ['project'] })
       queryClient.invalidateQueries({ queryKey: ['dashboard', 'summary'] })
-      onClose()
+      setPostedId(saved.accountingDocumentId)
+      if (generateReceipt && canVoucher) void prepareReceipt(saved.accountingDocumentId)
+      else if (paymentFile) void prepareReceipt(saved.accountingDocumentId, false)
     },
     onError: (error: unknown) => {
       if (error instanceof ApiError && error.code === 'NXR-CONTRACT-GUARD-001') {
@@ -906,6 +952,13 @@ function GeneralExpenseModal({
     },
   })
 
+  if (postedId) return <Modal open title="Pago contabilizado" onClose={onClose}>
+    <p role="status">El pago se registró correctamente. No vuelvas a contabilizarlo.</p>
+    {receiptError ? <p role="alert">{receiptError}</p> : null}
+    {!uploaded ? <label className="nx-field">Adjuntar evidencia al pago ya registrado<input type="file" accept="application/pdf,image/*" onChange={e => setPaymentFile(e.target.files?.[0] ?? null)} /></label> : <p>Evidencia adjunta.</p>}
+    <Button type="button" loading={receiptBusy} disabled={receiptBusy || (!canVoucher && !paymentFile)} onClick={() => void prepareReceipt(postedId)}>Preparar comprobante / evidencia</Button>
+    <Button variant="secondary" onClick={onClose}>Finalizar</Button>
+  </Modal>
   if (expenseAccounts.length === 0 || treasuryAccounts.length === 0) {
     return (
       <Modal open title="Registrar salida / gasto" onClose={onClose}>
@@ -934,6 +987,7 @@ function GeneralExpenseModal({
               currencyCode: selectedCurrency as string,
               expenseDate,
               description,
+              paymentDetails: { beneficiaryType: selectedBeneficiary?.beneficiaryType ?? beneficiaryType, beneficiaryId: selectedBeneficiary?.id, beneficiaryName: actualName, activity: activity.trim() || undefined, operationType, paymentMethod, reference: reference.trim() || undefined, observations: observations.trim() || undefined, supportType: supportType || undefined, supportNumber: supportNumber.trim() || undefined },
               ...(contractGuardMessage && acknowledgeContractGuard
                 ? {
                     acknowledgeContractualConflict: true,
@@ -975,6 +1029,25 @@ function GeneralExpenseModal({
           </Select> : null}
         </>}
         {projectsQuery.isError ? <p role="alert">No se pudieron cargar los destinos. <Button type="button" onClick={() => projectsQuery.refetch()}>Reintentar</Button></p> : null}
+        <Select label="Tipo de operación" value={operationType} onChange={e => setOperationType(e.target.value)}>
+          <option value="DIRECT">Compra / pago directo</option><option value="PARTIAL">Pago parcial no contractual</option><option value="FINAL">Liquidación no contractual</option>
+        </Select>
+        <p className="nx-field__hint">Para anticipos a proveedores, activos o cuotas de contratos, usa el flujo correspondiente en Contratos y pagos.</p>
+        {canVoucher ? <><Select label="Beneficiario registrado" value={beneficiaryKey} onChange={e => setBeneficiaryKey(e.target.value)}>
+          <option value="">Seleccionar o indicar beneficiario ocasional</option>
+          {beneficiaryOptions.map(b => <option key={b.beneficiaryType + ':' + b.id} value={b.beneficiaryType + ':' + b.id}>{b.name} · {b.beneficiaryType}</option>)}
+        </Select><BeneficiaryQuickCreate companyId={companyId} onCreated={setBeneficiaryKey} /></> : null}
+        {!beneficiaryKey ? <>
+          <Select label="Tipo de beneficiario" value={beneficiaryType} onChange={e => setBeneficiaryType(e.target.value)}>
+            <option value="PERSON">Persona natural</option><option value="BUSINESS">Empresa / comercio</option><option value="CONSUMER">Compra de consumidor final</option>
+          </Select>
+          <Input label="Nombre del beneficiario / comercio" value={beneficiaryName} required={beneficiaryType !== 'CONSUMER'} maxLength={255} onChange={e => setBeneficiaryName(e.target.value)} />
+        </> : null}
+        <Input label="Actividad / servicio (opcional)" value={activity} maxLength={100} onChange={e => setActivity(e.target.value)} placeholder="Herrero, soldador, técnico, gasolinera…" />
+        <Select label="Método de pago" value={paymentMethod} onChange={e => setPaymentMethod(e.target.value)}>
+          <option value="CASH">Efectivo</option><option value="TRANSFER">Transferencia</option><option value="DEPOSIT">Depósito</option><option value="CHECK">Cheque</option><option value="CARD">Tarjeta</option><option value="OTHER">Otro</option>
+        </Select>
+        <Input label="Referencia del pago" value={reference} required={referenceRequired} maxLength={120} onChange={e => setReference(e.target.value)} />
         <Select
           name="treasuryAccountId"
           label="Cuenta pagadora"
@@ -988,6 +1061,7 @@ function GeneralExpenseModal({
             </option>
           ))}
         </Select>
+        {!methodCompatible ? <p role="alert">La cuenta pagadora debe corresponder al método de pago.</p> : null}
         {!compatibleCurrency ? <p role="alert">Selecciona una cuenta pagadora en la moneda del destino.</p> : null}
         <Select
           name="expenseAccountId"
@@ -1011,6 +1085,7 @@ function GeneralExpenseModal({
         >
           <option value="combustible">Combustible / gasolina</option>
           <option value="alimentacion">Alimentación / comida</option>
+          <option value="suministros_servicios">Suministros y servicios</option>
           <option value="materiales">Materiales / compras generales</option>
           <option value="mano_de_obra">Mano de obra</option>
           <option value="honorarios">Honorarios / servicios personales</option>
@@ -1049,6 +1124,14 @@ function GeneralExpenseModal({
         <p className="nx-field__hint">
           Retiros de socios, préstamos y reembolsos no deben clasificarse automáticamente como gasto: usa el flujo y la cuenta contable que corresponda a su naturaleza.
         </p>
+        <Select label="Documento del proveedor" value={supportType} onChange={e => setSupportType(e.target.value)}>
+          <option value="">Sin documento informado</option><option value="INVOICE">Factura</option><option value="RECEIPT">Recibo</option><option value="OTHER">Otro respaldo</option>
+        </Select>
+        {supportType ? <Input label="Número de factura / recibo" value={supportNumber} maxLength={100} onChange={e => setSupportNumber(e.target.value)} /> : null}
+        <Input label="Observaciones (opcional)" value={observations} maxLength={500} onChange={e => setObservations(e.target.value)} />
+        <label className="nx-field">Evidencia del pago (PDF o imagen)<input type="file" accept="application/pdf,image/*" onChange={e => setPaymentFile(e.target.files?.[0] ?? null)} /></label>
+        {canVoucher ? <label><input type="checkbox" checked={generateReceipt} onChange={e => setGenerateReceipt(e.target.checked)} /> Generar comprobante PDF al contabilizar</label> : null}
+        {referenceRequired && !paymentFile ? <p className="nx-field__hint">El comprobante bancario podrá adjuntarse después; la emisión del PDF puede requerir evidencia.</p> : null}
         {contractGuardMessage ? (
           <div className="nx-field" role="alert" style={{ borderLeft: '3px solid var(--nx-color-warning, #b26a00)', paddingLeft: 12 }}>
             <p className="nx-field__label">Este gasto parece corresponder a un contrato</p>
@@ -1089,6 +1172,8 @@ function GeneralExpenseModal({
             !amount ||
             amount <= 0 ||
             !description.trim() ||
+            !actualName || (Boolean(beneficiaryKey) && !selectedBeneficiary) ||
+            !methodCompatible || (referenceRequired && !reference.trim()) ||
             !expenseDate ||
             !treasuryAccountId ||
             !selectedCurrency ||

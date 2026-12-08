@@ -50,6 +50,7 @@ from app.models.project import Project
 from app.services import (
     evidence_service,
     treasury_direction_service,
+    treasury_service,
     voucher_issuance_service,
     voucher_verification_service,
 )
@@ -172,14 +173,30 @@ def approval_verification_code(*, document_number: str, approved_by: str | None,
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12].upper()
 
 
+class _LinkedQrDrawing(Drawing):
+    """Verification is available by camera scan or by clicking the QR in a PDF reader."""
+
+    def __init__(self, url: str, size: float):
+        self._verification_url = url
+        widget = qr.QrCodeWidget(url)
+        bounds = widget.getBounds()
+        w = bounds[2] - bounds[0]
+        h = bounds[3] - bounds[1]
+        super().__init__(size, size, transform=[size / w, 0, 0, size / h, 0, 0])
+        self.add(widget)
+
+    def draw(self):
+        super().draw()
+        # Coordinates are relative to this Platypus flowable, not the page.
+        # A borderless URI annotation does not alter the printed layout.
+        self.canv.linkURL(
+            self._verification_url, (0, 0, self.width, self.height),
+            relative=1, thickness=0,
+        )
+
+
 def _qr_flowable(url: str, size: float = 2.6 * cm) -> Drawing:
-    widget = qr.QrCodeWidget(url)
-    bounds = widget.getBounds()
-    w = bounds[2] - bounds[0]
-    h = bounds[3] - bounds[1]
-    drawing = Drawing(size, size, transform=[size / w, 0, 0, size / h, 0, 0])
-    drawing.add(widget)
-    return drawing
+    return _LinkedQrDrawing(url, size)
 
 
 def _resolve_payment_schedule(
@@ -247,7 +264,55 @@ def _resolve_contract_context(db: Session, document: AccountingDocument) -> dict
         db, schedule_id=schedule.id, period_year=cutoff_year, period_month=cutoff_month
     )
     summary = contract_payment_service.contract_summary(db, schedule_id=schedule.id)
-    paid_before = summary.paid_accumulated - _q_amount(payment.amount)
+    from app.models.treasury import GeneralExpense
+
+    current_key = (document.effective_date, payment.created_at, str(payment.id))
+    rows = db.execute(
+        select(ContractPaymentAllocation, ContractPaymentInstallment, SupplierPayment, GeneralExpense)
+        .join(ContractPaymentInstallment, ContractPaymentInstallment.id == ContractPaymentAllocation.installment_id)
+        .outerjoin(SupplierPayment, SupplierPayment.id == ContractPaymentAllocation.supplier_payment_id)
+        .outerjoin(GeneralExpense, GeneralExpense.id == ContractPaymentAllocation.general_expense_id)
+        .where(ContractPaymentInstallment.schedule_id == schedule.id,
+               ContractPaymentAllocation.reversed_at.is_(None))
+    ).all()
+    payments = {}
+    for allocation, item, supplier_payment, general_expense in rows:
+        pay = supplier_payment or general_expense
+        if pay is None:
+            continue
+        source_doc = db.get(AccountingDocument, pay.accounting_document_id)
+        if source_doc is None or source_doc.company_id != document.company_id or source_doc.status != "POSTED":
+            continue
+        key = (source_doc.effective_date, pay.created_at, str(pay.id))
+        if key > current_key:
+            continue
+        if key not in payments:
+            details = treasury_service.recorded_payment_details(db, source_doc) or {}
+            payments[key] = {
+                "date": source_doc.effective_date.isoformat(),
+                "method": supplier_payment.payment_method if supplier_payment is not None else details.get("paymentMethod"),
+                "reference": supplier_payment.bank_transaction_reference if supplier_payment is not None else details.get("reference"),
+                "periods": [],
+                "kinds": [],
+                "amount": Decimal("0.00"),
+                "current": pay.id == payment.id,
+            }
+        record = payments[key]
+        label = contract_payment_service.period_label(item.period_year, item.period_month)
+        if label not in record["periods"]:
+            record["periods"].append(label)
+        if item.installment_kind not in record["kinds"]:
+            record["kinds"].append(item.installment_kind)
+        record["amount"] += _q_amount(allocation.amount_applied)
+    actual_history = [payments[key] for key in sorted(payments)]
+    cumulative = sum((row["amount"] for row in actual_history), Decimal("0.00"))
+    current_applied = sum((row["amount"] for row in actual_history if row["current"]), Decimal("0.00"))
+    if current_applied <= 0:
+        return None
+    summary = SimpleNamespace(contract_value=summary.contract_value,
+                              paid_accumulated=cumulative,
+                              contract_balance=summary.contract_value - cumulative)
+    paid_before = cumulative - current_applied
     from app.models.supplier import SUPPLIER_CONTRACT_CATEGORY_LABELS_ES
 
     return {
@@ -262,7 +327,8 @@ def _resolve_contract_context(db: Session, document: AccountingDocument) -> dict
         "history": history,
         "summary": summary,
         "paid_before": paid_before if paid_before > 0 else Decimal("0.00"),
-        "payment_amount": _q_amount(payment.amount),
+        "payment_amount": current_applied,
+        "actual_payments": actual_history,
         "currency": schedule.currency_code if schedule else document.currency_code,
         "observations": payment.payment_observations,
         "bank_transaction_reference": payment.bank_transaction_reference,
@@ -289,6 +355,8 @@ def _freeze_contract_context(context: dict | None) -> dict | None:
                               period_label=row.period_label, scheduled_amount=str(row.scheduled_amount),
                               paid=str(row.paid), remaining=str(row.remaining), status=row.status)
                          for row in context["history"]]
+    if "actual_payments" in context:
+        result["actual_payments"] = [{**row, "amount": str(row["amount"])} for row in context["actual_payments"]]
     result["summary"] = {key: str(getattr(context["summary"], key))
                          for key in ("contract_value", "paid_accumulated", "contract_balance")}
     return result
@@ -304,6 +372,8 @@ def _issued_contract_context(issuance) -> dict | None:
         result["paid_before"] = Decimal(snapshot["paid_before"])
         result["payment_amount"] = Decimal(snapshot["payment_amount"])
         result["summary"] = SimpleNamespace(**{key: Decimal(value) for key, value in snapshot["summary"].items()})
+        if "actual_payments" in result:
+            result["actual_payments"] = [{**row, "amount": Decimal(row["amount"])} for row in result["actual_payments"]]
         result["history"] = [SimpleNamespace(**{**row, **{key: Decimal(row[key])
                               for key in ("scheduled_amount", "paid", "remaining")}})
                              for row in snapshot["history"]]
@@ -451,6 +521,126 @@ def _kv_table(rows: list[tuple[str, str]], styles: dict[str, ParagraphStyle]) ->
     return table
 
 
+def _direct_payment_receipt(document, issuance, details: dict, verify_url: str, styles: dict,
+                            contract_context: dict | None = None) -> list:
+    """Compact letter receipt based on S4P's December 2026 approved layout.
+
+    Noncontractual payments deliberately omit invented contract totals and
+    balances. The immutable issuance is authoritative for receipt fields.
+    """
+    navy = colors.HexColor("#17364a")
+    green = colors.HexColor("#2b6654")
+    pale = colors.HexColor("#f1f3f5")
+    line = colors.HexColor("#b6c2ca")
+    right = ParagraphStyle("s4p-right", parent=styles["value"], alignment=2)
+    amount_style = ParagraphStyle("s4p-amount", parent=styles["amount"], alignment=2, textColor=navy)
+    green_style = ParagraphStyle("s4p-paid", parent=styles["total"], alignment=2, textColor=green)
+    balance_style = ParagraphStyle("s4p-balance", parent=styles["amount"], alignment=2, textColor=colors.HexColor("#9c2931"))
+    white = ParagraphStyle("s4p-white", parent=styles["label"], textColor=colors.white)
+    methods = {"CASH": "Efectivo", "TRANSFER": "Transferencia", "DEPOSIT": "Depósito",
+               "CHECK": "Cheque", "CARD": "Tarjeta", "OTHER": "Otro"}
+    operation = {"DIRECT": "Compra / pago directo", "PARTIAL": "Pago parcial", "FINAL": "Liquidación"}.get(details.get("operationType"), "Pago")
+    method = methods.get(issuance.payment_method_snapshot, issuance.payment_method_snapshot)
+    if contract_context:
+        operation = "Abono del período · " + contract_context["period_label"]
+    reference = issuance.bank_transaction_reference_snapshot or "—"
+    paid_date = document.effective_date
+    money = format_money(issuance.amount_snapshot, issuance.currency_code_snapshot)
+    def para(value, style="body"):
+        return _plain_paragraph(value, styles[style])
+    def panel(rows, widths, shade=None):
+        table = Table(rows, colWidths=[w * cm for w in widths])
+        commands = [("BOX", (0, 0), (-1, -1), 0.7, line), ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                    ("TOPPADDING", (0, 0), (-1, -1), 7), ("BOTTOMPADDING", (0, 0), (-1, -1), 7)]
+        if shade:
+            commands.append(("BACKGROUND", (0, 0), (-1, -1), shade))
+        table.setStyle(TableStyle(commands))
+        return table
+    top = Table([[[para("S4P", "brand"), para("GESTIÓN EMPRESARIAL", "label")],
+                  [_plain_paragraph("COMPROBANTE DE PAGOS", right),
+                   _plain_paragraph(issuance.document_number, right),
+                   _plain_paragraph("Emisión: " + issuance.issued_on.strftime("%d/%m/%Y"), right)]]],
+                colWidths=[7 * cm, 9.5 * cm])
+    top.setStyle(TableStyle([("LINEABOVE", (0, 0), (-1, 0), 4, navy),
+                             ("LINEBELOW", (0, 0), (-1, 0), 1, navy),
+                             ("VALIGN", (0, 0), (-1, -1), "TOP"), ("TOPPADDING", (0, 0), (-1, -1), 10),
+                             ("BOTTOMPADDING", (0, 0), (-1, -1), 10)]))
+    result = [top, Spacer(1, 10)]
+    if document.status == "REVERSED" or issuance.status == "VOIDED":
+        result.append(para("COMPROBANTE ANULADO / REVERSADO", "value"))
+    result.extend([panel([[[para("BENEFICIARIO / CONTRATISTA" if contract_context else "BENEFICIARIO", "label"), para(issuance.beneficiary_name_snapshot, "value"),
+                            para(details.get("activity") or "—", "small")],
+                           [para("ORDENANTE", "label"), para(issuance.payer_name_snapshot, "value"),
+                            para(issuance.company_name_snapshot, "small"),
+                            para(issuance.company_address_snapshot or "", "small"),
+                            para("RTN " + issuance.company_fiscal_id_snapshot if issuance.company_fiscal_id_snapshot else "", "small"),
+                            para("Cuenta origen: " + (issuance.bank_account_mask_snapshot or issuance.bank_name_snapshot or "—"), "small")]]],
+                         [9.4, 7.1], pale), Spacer(1, 12)])
+    result.append(panel([[[para(operation if contract_context else operation.upper() + " · " + paid_date.strftime("%m/%Y"), "section"),
+                           para("Fecha de pago: " + paid_date.strftime("%d/%m/%Y")),
+                           para(method + " · " + reference), para("Proyecto: " + (issuance.project_name_snapshot or "General"))],
+                          _plain_paragraph(money, amount_style)]], [10, 6.5]))
+    if contract_context:
+        result.extend([para("Contrato: " + contract_context["contract_number"] + " · Categoría del contrato: " + (contract_context.get("contract_category") or "—"), "small"),
+                       para("Pagos del contrato a la fecha", "section")])
+    result.extend([Spacer(1, 8), para("RELACIÓN DE ABONOS CONTRACTUALES" if contract_context else "RELACIÓN DE PAGOS", "section")])
+    rows = [[_plain_paragraph(x, white) for x in ("N.º", "FECHA", "CONCEPTO / MEDIO", "REFERENCIA", "IMPORTE")]]
+    distributions = {}
+    highlighted = []
+    if contract_context:
+        for index, record in enumerate(contract_context["actual_payments"], 1):
+            label = "Anticipo" if "ADVANCE" in record["kinds"] else "Abono"
+            row_method = methods.get(record["method"], record["method"] or "Sin confirmar")
+            if record["current"]:
+                label += " · Pago actual"
+                highlighted.append(index)
+            label += " · " + ", ".join(record["periods"]) + " · " + row_method
+            rows.append([para(f"{index:02d}"), para(date.fromisoformat(record["date"]).strftime("%d/%m/%y")),
+                         para(label), para(record["reference"] or "—"),
+                         _plain_paragraph(format_money(record["amount"], issuance.currency_code_snapshot), right)])
+            distributions[row_method] = distributions.get(row_method, Decimal("0.00")) + record["amount"]
+    else:
+        rows.append([para("01"), para(paid_date.strftime("%d/%m/%y")), para((document.description or operation) + " · " + method),
+                     para(reference), _plain_paragraph(money, right)])
+        distributions[method] = issuance.amount_snapshot
+        highlighted.append(1)
+    table = Table(rows, colWidths=[w * cm for w in [1, 2.3, 6.3, 3.4, 3.5]], repeatRows=1)
+    commands = [("BACKGROUND", (0, 0), (-1, 0), navy),
+                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, pale]),
+                ("GRID", (0, 0), (-1, -1), .35, line), ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5)]
+    commands.extend(("BACKGROUND", (0, index), (-1, index), colors.HexColor("#dfe9ee")) for index in highlighted)
+    table.setStyle(TableStyle(commands))
+    result.extend([table, Spacer(1, 9)])
+    distribution = [para("DISTRIBUCIÓN DE PAGOS", "label")]
+    distribution.extend(para(label + ": " + format_money(amount, issuance.currency_code_snapshot)) for label, amount in distributions.items())
+    distribution.extend([para("CONTROL DOCUMENTAL", "label"), para("Código: " + issuance.verification_code, "small"),
+                         _qr_flowable(verify_url, size=1.8 * cm)])
+    if contract_context:
+        totals = [para("Valor contractual: " + format_money(issuance.contract_value_snapshot, issuance.currency_code_snapshot)),
+                  para("Pagado anteriormente: " + format_money(issuance.paid_before_snapshot, issuance.currency_code_snapshot)),
+                  para("Abono de este comprobante: " + format_money(contract_context["payment_amount"], issuance.currency_code_snapshot)),
+                  para("TOTAL ABONADO", "label"),
+                  _plain_paragraph(format_money(issuance.paid_accumulated_snapshot, issuance.currency_code_snapshot), green_style),
+                  para("SALDO CONTRACTUAL PENDIENTE", "label"),
+                  _plain_paragraph(format_money(issuance.contract_balance_snapshot, issuance.currency_code_snapshot), balance_style)]
+    else:
+        totals = [para("TOTAL ABONADO EN ESTE COMPROBANTE", "label"), _plain_paragraph(money, green_style),
+                  para("Sin saldo contractual asociado", "small")]
+    result.extend([panel([[distribution, totals]], [8, 8.5]), Spacer(1, 10)])
+    if issuance.payment_observations_snapshot:
+        result.append(para("Observaciones: " + issuance.payment_observations_snapshot))
+    result.extend([para("____________________________________", "small"), para(issuance.payer_name_snapshot + " · Ordenante", "small"),
+                   Spacer(1, 14), para("ACUSE DE RECEPCIÓN DOCUMENTAL", "section"),
+                   para(issuance.beneficiary_name_snapshot, "value"),
+                   para("Acuso recibo del comprobante del pago de fecha " + paid_date.strftime("%d/%m/%Y") + "."),
+                   Spacer(1, 17)])
+    signature = Table([[para("____________________________"), para("____________________________")],
+                       [para("Firma del beneficiario", "small"), para("Fecha de recepción", "small")]], colWidths=[8.25 * cm, 8.25 * cm])
+    result.append(signature)
+    return result
+
+
 def generate_voucher_pdf(
     db: Session,
     *,
@@ -482,6 +672,7 @@ def generate_voucher_pdf(
     styles = _styles()
 
     lines = list(db.query(JournalLine).filter(JournalLine.accounting_document_id == document.id))
+    payment_details = treasury_service.recorded_payment_details(db, document)
     account_ids = {line.account_id for line in lines}
     accounts: dict[uuid.UUID, Account] = {}
     if account_ids:
@@ -531,7 +722,7 @@ def generate_voucher_pdf(
         bank_name=bank_label,
         bank_account_mask=_mask_reference(bank_reference),
         bank_transaction_reference=(contract_ctx or {}).get("bank_transaction_reference") or transaction_reference,
-        payment_observations=(contract_ctx or {}).get("observations"),
+        payment_observations=(contract_ctx or {}).get("observations") or (payment_details or {}).get("observations"),
         amount=_q_amount(total),
         currency_code=currency,
         contract_number=(contract_ctx or {}).get("contract_number"),
@@ -817,6 +1008,10 @@ def generate_voucher_pdf(
         story.extend([Spacer(1, 4), _plain_paragraph(issuance.company_footer_snapshot, styles["small"])])
 
     receipt_story = story
+    if contract_ctx and contract_ctx.get('actual_payments'):
+        receipt_story = _direct_payment_receipt(document, issuance, payment_details or {}, verify_url, styles, contract_ctx)
+    elif payment_details and not contract_ctx:
+        receipt_story = _direct_payment_receipt(document, issuance, payment_details, verify_url, styles)
     story = list(accounting_flow)
     full_image = _evidence_image(evidence, max_width=17 * cm, max_height=20 * cm) if evidence is not None else None
     if full_image is not None:

@@ -15,6 +15,7 @@ from app.models.accounting import (
     AccountingDocument,
     JournalLine,
 )
+from app.models.audit import AuditLog
 from app.models.chart_of_accounts import Account
 from app.models.treasury import (
     BankStatement,
@@ -275,6 +276,88 @@ def register_remittance(
     return remittance
 
 
+def historical_payment_details(db: Session, document: AccountingDocument) -> dict | None:
+    """Append-only supplemental evidence; the original journal is never edited."""
+    row = db.scalar(select(AuditLog).where(
+        AuditLog.company_id == document.company_id,
+        AuditLog.entity_id == document.id,
+        AuditLog.entity_type == "accounting_document",
+        AuditLog.action == "treasury.payment_details.complete",
+    ).order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).limit(1))
+    return (row.after or {}).get("paymentDetails") if row is not None else None
+
+
+def recorded_payment_details(db: Session, document: AccountingDocument) -> dict | None:
+    expense = db.scalar(select(GeneralExpense).where(
+        GeneralExpense.company_id == document.company_id,
+        GeneralExpense.accounting_document_id == document.id,
+    ))
+    if expense is None:
+        return None
+    line = db.scalar(select(JournalLine).where(
+        JournalLine.accounting_document_id == document.id,
+        JournalLine.account_id == expense.expense_account_id,
+        JournalLine.debit_amount > 0,
+    ).limit(1))
+    original = (line.extra_dimensions or {}).get("s4pPayment") if line is not None else None
+    return original or historical_payment_details(db, document)
+
+
+def validate_payment_method(
+    db: Session, account: TreasuryAccount, details: dict,
+    *, exclude_document_id: uuid.UUID | None = None,
+) -> None:
+    """Validate the actual paying account and reject reused bank references."""
+    method = details["paymentMethod"]
+    if method == "CASH" and account.kind != "CASH":
+        raise InvalidFinancialReferenceError("El efectivo requiere una cuenta de caja.")
+    if method not in ("TRANSFER", "DEPOSIT", "CHECK", "CARD"):
+        return
+    if account.kind != "BANK":
+        raise InvalidFinancialReferenceError("Selecciona una cuenta bancaria para este método de pago.")
+    reference = (details.get("reference") or "").strip()
+    if not reference:
+        raise InvalidFinancialReferenceError("La referencia de pago es obligatoria.")
+    criteria = [
+        GeneralExpense.company_id == account.company_id,
+        GeneralExpense.treasury_account_id == account.id,
+        AccountingDocument.status == "POSTED",
+    ]
+    if exclude_document_id is not None:
+        criteria.append(AccountingDocument.id != exclude_document_id)
+    base = select(GeneralExpense.id).join(
+        AccountingDocument, AccountingDocument.id == GeneralExpense.accounting_document_id
+    ).where(*criteria)
+    original = base.join(
+        JournalLine, JournalLine.accounting_document_id == AccountingDocument.id
+    ).where(
+        JournalLine.account_id == GeneralExpense.expense_account_id,
+        func.lower(func.trim(JournalLine.extra_dimensions["s4pPayment"]["reference"].astext)) == reference.lower(),
+    ).limit(1)
+    historical = base.join(
+        AuditLog, AuditLog.entity_id == AccountingDocument.id
+    ).where(
+        AuditLog.company_id == account.company_id,
+        AuditLog.entity_type == "accounting_document",
+        AuditLog.action == "treasury.payment_details.complete",
+        func.lower(func.trim(AuditLog.after["paymentDetails"]["reference"].astext)) == reference.lower(),
+    ).limit(1)
+    from app.models.ap import SupplierPayment
+    supplier = select(SupplierPayment.id).join(
+        AccountingDocument, AccountingDocument.id == SupplierPayment.accounting_document_id
+    ).where(
+        AccountingDocument.company_id == account.company_id,
+        SupplierPayment.treasury_account_id == account.id,
+        AccountingDocument.status == "POSTED",
+        SupplierPayment.reversed_at.is_(None),
+        func.lower(func.trim(SupplierPayment.bank_transaction_reference)) == reference.lower(),
+    ).limit(1)
+    if any(db.scalar(query) is not None for query in (original, historical, supplier)):
+        raise InvalidFinancialReferenceError(
+            "La referencia ya está registrada en esta cuenta pagadora. Consulta el movimiento antes de repetir el pago."
+        )
+
+
 def register_general_expense(
     db: Session,
     *,
@@ -290,6 +373,7 @@ def register_general_expense(
     description: str,
     acknowledge_contractual_conflict: bool = False,
     contractual_conflict_reason: str | None = None,
+    payment_details: dict | None = None,
     commit: bool = True,
 ) -> GeneralExpense:
     """Salida inmediata de Tesorería. Puede ser GENERAL (sin proyecto) o
@@ -335,7 +419,7 @@ def register_general_expense(
             "Para registrar un gasto que coincide con una obligación contractual "
             "se requiere un motivo."
         )
-    treasury_account = db.get(TreasuryAccount, treasury_account_id)
+    treasury_account = db.scalar(select(TreasuryAccount).where(TreasuryAccount.id == treasury_account_id).with_for_update())
     if treasury_account is None:
         raise ValueError(f"TreasuryAccount {treasury_account_id} no existe")
     if treasury_account.company_id != company_id:
@@ -358,6 +442,9 @@ def register_general_expense(
             "(anularía el movimiento neto del gasto)"
         )
 
+    if payment_details:
+        validate_payment_method(db, treasury_account, payment_details)
+
     document = posting_service.post_manual(
         db,
         company_id=company_id,
@@ -372,6 +459,7 @@ def register_general_expense(
                 debit_amount=amount,
                 project_id=project_id,
                 description=description,
+                extra_dimensions={'s4pPayment': payment_details} if payment_details else None,
             ),
             JournalLineInput(
                 account_id=treasury_account.gl_account_id, credit_amount=amount, description=description

@@ -12,6 +12,7 @@ from app.models.accounting import (
     JournalLine,
 )
 from app.models.ar import CustomerInvoice
+from app.models.audit import AuditLog
 from app.models.chart_of_accounts import Account, ChartOfAccount
 from app.models.company import Company
 from app.models.contract_payment import (
@@ -243,6 +244,62 @@ def get_summary(db: Session, *, project_id: uuid.UUID) -> ProjectFinancialSummar
     )
 
 
+def work_agreement(db: Session, project) -> dict | None:
+    row = db.scalar(select(AuditLog).where(
+        AuditLog.company_id == project.company_id,
+        AuditLog.entity_type == "project", AuditLog.entity_id == project.id,
+        AuditLog.action == "project.work_agreement.set",
+    ).order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).limit(1))
+    return row.after if row else None
+
+
+def work_settlement(db: Session, project, currency: str, paid: Decimal) -> dict | None:
+    """Technical state and financial settlement are separate; unknown is never zero."""
+    from app.models.project import Project
+    from app.services.project_close_blockers import check_close_blockers
+    if not project.parent_project_id:
+        return None
+    if db.scalar(select(Project.id).where(Project.parent_project_id == project.id).limit(1)):
+        return None
+    contracts = list(db.scalars(select(SupplierContract).where(
+        SupplierContract.company_id == project.company_id,
+        SupplierContract.project_id == project.id,
+        SupplierContract.status.in_(("ACTIVE", "COMPLETED")),
+    )))
+    agreed = None
+    basis = "UNCONFIRMED"
+    paid = Decimal(paid or 0)
+    if contracts:
+        basis = "CONTRACT"
+        if all(contract.currency_code == currency for contract in contracts):
+            agreed = sum((contract.value for contract in contracts), Decimal("0"))
+            contract_ids = [contract.id for contract in contracts]
+            schedules = list(db.scalars(select(ContractPaymentSchedule).where(
+                ContractPaymentSchedule.supplier_contract_id.in_(contract_ids),
+                ContractPaymentSchedule.status != "CANCELLED",
+            )))
+            if len(schedules) == len(contracts):
+                paid = Decimal(db.scalar(select(func.coalesce(func.sum(ContractPaymentAllocation.amount_applied), 0))
+                    .join(ContractPaymentInstallment, ContractPaymentInstallment.id == ContractPaymentAllocation.installment_id)
+                    .where(ContractPaymentInstallment.schedule_id.in_([row.id for row in schedules]),
+                           ContractPaymentAllocation.reversed_at.is_(None))) or 0)
+            else:
+                agreed = None
+    else:
+        agreement = work_agreement(db, project)
+        if agreement and agreement.get("currencyCode") == currency:
+            agreed = Decimal(agreement["agreedAmount"])
+            basis = "CONFIRMED_WORK_TOTAL"
+    balance = agreed - paid if agreed is not None else None
+    state = "UNCONFIRMED" if balance is None else "PENDING" if balance > 0 else "OVERPAID" if balance < 0 else "PAID"
+    if state == "PAID" and project.status in ("COMPLETED", "CLOSED"):
+        blockers = check_close_blockers(db, project_id=project.id, target_status="CLOSED")
+        if not blockers.is_blocked:
+            state = "SETTLED"
+    return {"agreed_amount": agreed, "paid_amount": paid, "balance": balance,
+            "basis": basis, "state": state, "operational_status": project.status}
+
+
 def get_spending(db: Session, *, project_id: uuid.UUID,
                  allowed_project_ids: list[uuid.UUID] | None, include_remittances: bool,
                  offset: int = 0, limit: int = 25,
@@ -252,7 +309,7 @@ def get_spending(db: Session, *, project_id: uuid.UUID,
                  search: str | None = None) -> dict:
     """Selected work and its explicitly linked jobs. Never company-wide cash."""
     from app.models.project import Project
-    from app.models.treasury import Remittance
+    from app.models.treasury import Remittance, TreasuryAccount
 
     project = db.get(Project, project_id)
     if project is None:
@@ -266,14 +323,27 @@ def get_spending(db: Session, *, project_id: uuid.UUID,
         projects_query = projects_query.where(Project.id.in_(allowed_project_ids))
     projects = list(db.scalars(projects_query.order_by(Project.created_at)))
     ids = [p.id for p in projects]
+    history = select(AuditLog.entity_id.label('document_id'), AuditLog.after['paymentDetails'].label('details')).where(
+        AuditLog.company_id == project.company_id,
+        AuditLog.entity_type == 'accounting_document',
+        AuditLog.action == 'treasury.payment_details.complete',
+    ).distinct(AuditLog.entity_id).order_by(AuditLog.entity_id, AuditLog.created_at.desc(), AuditLog.id.desc()).subquery()
     costs = (
         select(AccountingDocument.id.label("id"), AccountingDocument.project_id.label("project_id"),
                AccountingDocument.document_number.label("document_number"),
                AccountingDocument.document_type_code.label("document_type_code"),
                AccountingDocument.effective_date.label("effective_date"),
                AccountingDocument.description.label("description"), AccountingDocument.status.label("status"),
-               func.sum(JournalLine.debit_amount - JournalLine.credit_amount).label("amount"))
+               func.sum(JournalLine.debit_amount - JournalLine.credit_amount).label("amount"),
+               func.max(func.coalesce(JournalLine.extra_dimensions['s4pPayment']['beneficiaryName'].astext, history.c.details['beneficiaryName'].astext)).label('beneficiary_name'),
+               func.max(func.coalesce(JournalLine.extra_dimensions['s4pPayment']['paymentMethod'].astext, history.c.details['paymentMethod'].astext)).label('payment_method'),
+               func.max(func.coalesce(JournalLine.extra_dimensions['s4pPayment']['reference'].astext, history.c.details['reference'].astext)).label('payment_reference'),
+               func.max(func.coalesce(JournalLine.extra_dimensions['s4pPayment']['operationType'].astext, history.c.details['operationType'].astext)).label('operation_type'),
+               func.max(func.coalesce(JournalLine.extra_dimensions['s4pPayment']['supportType'].astext, history.c.details['supportType'].astext)).label('support_type'),
+               func.max(func.coalesce(JournalLine.extra_dimensions['s4pPayment']['supportNumber'].astext, history.c.details['supportNumber'].astext)).label('support_number'),
+               func.max(func.coalesce(JournalLine.extra_dimensions['s4pPayment']['activity'].astext, history.c.details['activity'].astext)).label('beneficiary_activity'))
         .join(JournalLine, JournalLine.accounting_document_id == AccountingDocument.id)
+        .outerjoin(history, history.c.document_id == AccountingDocument.id)
         .join(Account, Account.id == JournalLine.account_id)
         .join(ChartOfAccount, ChartOfAccount.id == Account.chart_of_account_id)
         .where(AccountingDocument.company_id == project.company_id,
@@ -300,6 +370,8 @@ def get_spending(db: Session, *, project_id: uuid.UUID,
         conditions.append(
             costs.c.description.ilike(f"%{needle}%", escape="\\")
             | costs.c.document_number.ilike(f"%{needle}%", escape="\\")
+            | costs.c.beneficiary_name.ilike(f"%{needle}%", escape="\\")
+            | costs.c.payment_reference.ilike(f"%{needle}%", escape="\\")
         )
     filtered_total, filtered_count = db.execute(
         select(func.coalesce(func.sum(costs.c.amount), 0), func.count())
@@ -310,6 +382,25 @@ def get_spending(db: Session, *, project_id: uuid.UUID,
         .order_by(costs.c.effective_date.desc(), costs.c.id).offset(offset).limit(limit)
     ).mappings())
     currency = project.currency_code or company.functional_currency_code
+    # Cash movement is independent of expense recognition. Count each still
+    # effective outgoing payment once, excluding internal transfers and reversals.
+    cash_gl = select(TreasuryAccount.gl_account_id).where(
+        TreasuryAccount.company_id == project.company_id,
+        TreasuryAccount.currency_code == currency,
+    )
+    cash_net = func.sum(JournalLine.credit_amount - JournalLine.debit_amount)
+    paid_docs = (
+        select(AccountingDocument.id, cash_net.label("paid"))
+        .join(JournalLine, JournalLine.accounting_document_id == AccountingDocument.id)
+        .where(AccountingDocument.company_id == project.company_id,
+               AccountingDocument.project_id.in_(ids),
+               AccountingDocument.currency_code == currency,
+               AccountingDocument.status == "POSTED",
+               AccountingDocument.document_type_code != "ANU",
+               JournalLine.account_id.in_(cash_gl))
+        .group_by(AccountingDocument.id).having(cash_net > 0).subquery()
+    )
+    total_paid = db.scalar(select(func.coalesce(func.sum(paid_docs.c.paid), 0)))
     remittances = None
     if include_remittances:
         remittances = db.scalar(select(func.coalesce(func.sum(Remittance.original_amount), 0))
@@ -319,7 +410,8 @@ def get_spending(db: Session, *, project_id: uuid.UUID,
                                       Remittance.currency_code == currency,
                                       AccountingDocument.status == "POSTED"))
     return {"project_id": project_id, "currency_code": currency,
-            "total_expenses": total, "total_remittances": remittances,
+            "total_expenses": total, "total_paid": total_paid, "total_remittances": remittances,
+            "settlement": work_settlement(db, project, currency, total_paid),
             "scope_limited": allowed_project_ids is not None,
             "expense_count": count, "filtered_expense_count": filtered_count,
             "filtered_total_expenses": filtered_total, "expenses": expenses,

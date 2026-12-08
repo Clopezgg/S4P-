@@ -2,14 +2,17 @@ import uuid
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db
 from app.api.deps_correlation import get_correlation_id
 from app.domain.errors import NotAuthorizedError
+from app.models.company import Company
 from app.models.cost_center import CostCenter
 from app.models.crm import Customer
 from app.models.project import Project
+from app.models.supplier import SupplierContract
 from app.repositories import project_repository
 from app.schemas.project_control import (
     ProjectFinancialSummaryResponse,
@@ -18,6 +21,7 @@ from app.schemas.project_control import (
     ProjectSpendingResponse,
     ProjectStatusTransitionRequest,
     ProjectUpdateRequest,
+    WorkAgreementRequest,
 )
 from app.services import (
     audit_service,
@@ -63,6 +67,38 @@ def project_spending(project_id: uuid.UUID, db: Session = Depends(get_db),
         work_project_id=work_project_id, expense_status=expense_status, search=search,
     )
     return ProjectSpendingResponse(**result)
+
+
+@router.patch("/{project_id}/work-agreement")
+def set_work_agreement(project_id: uuid.UUID, payload: WorkAgreementRequest,
+                       db: Session = Depends(get_db),
+                       user=Depends(require_permission("project", "update")),
+                       correlation_id: str = Depends(get_correlation_id)):
+    assert_project_access(db, user_id=user.id, resource="project", action="update", project_id=project_id)
+    project = project_repository.get_by_id_for_update(db, project_id)
+    if project is None or project.parent_project_id is None:
+        raise HTTPException(422, "Selecciona un trabajo individual de la obra.")
+    if project.status in ("CANCELLED", "ARCHIVED", "CLOSED"):
+        raise HTTPException(409, "El trabajo no admite cambios de acuerdo en su estado actual.")
+    if db.scalar(select(Project.id).where(Project.parent_project_id == project.id).limit(1)):
+        raise HTTPException(422, "Configura los trabajos individuales, no un consolidado.")
+    if db.scalar(select(SupplierContract.id).where(
+        SupplierContract.company_id == project.company_id,
+        SupplierContract.project_id == project.id,
+        SupplierContract.status.in_(("ACTIVE", "COMPLETED")),
+    ).limit(1)):
+        raise HTTPException(409, "El importe acordado proviene del contrato vigente.")
+    if len(payload.reason.strip()) < 10:
+        raise HTTPException(422, "Indica el motivo y la fuente del importe acordado.")
+    company = db.get(Company, project.company_id)
+    details = {"agreedAmount": str(payload.agreed_amount), "currencyCode": project.currency_code or company.functional_currency_code,
+               "reason": payload.reason.strip()}
+    audit_service.record(db, actor_user_id=user.id, action="project.work_agreement.set", entity_type="project",
+                         entity_id=project.id, project_id=project.id, company_id=project.company_id,
+                         before=project_financial_service.work_agreement(db, project), after=details,
+                         correlation_id=correlation_id)
+    db.commit()
+    return details
 
 
 def _get_project_or_404(db: Session, project_id: uuid.UUID) -> Project:
