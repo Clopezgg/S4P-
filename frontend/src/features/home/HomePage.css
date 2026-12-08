@@ -343,14 +343,18 @@
 .nx-home__bank-groups { display: grid; gap: 12px; list-style: none; margin: 0; padding: 0; }
 .nx-home__bank-group { border: 1px solid var(--nx-color-border, #dfe7e2); border-radius: 10px; padding: 12px; min-width: 0; }
 .nx-home__bank-group-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.nx-home__bank-logo { width: 104px; height: 32px; object-fit: contain; object-position: left center; }
+.nx-home__bank-logo--banpais { width: 92px; }
 .nx-home__bank-group-heading > span { margin-left: auto; display: grid; gap: 4px; text-align: right; }
 .nx-home__bank-group .nx-home__banks { margin: 0; }
 
 .nx-personal-tasks__form { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin-block:12px; }
 .nx-personal-tasks__form label { display:grid; gap:5px; min-width:0; }
-.nx-personal-tasks__form input,.nx-personal-tasks__form select { width:100%; min-width:0; box-sizing:border-box; min-height:44px; }
+.nx-personal-tasks__form input,.nx-personal-tasks__form select,.nx-personal-tasks__form textarea { width:100%; min-width:0; box-sizing:border-box; min-height:44px; }
 .nx-personal-tasks__wide { grid-column:1/-1; }
 .nx-personal-tasks__row { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:12px 0; border-bottom:1px solid var(--nx-color-border,#dfe7e2); }
 .nx-personal-tasks__row > div:first-child { display:grid; gap:4px; min-width:0; overflow-wrap:anywhere; flex:1; }
 .nx-personal-tasks__actions { display:flex; flex-wrap:wrap; gap:8px; }
+.nx-personal-tasks__filters { display:flex; align-items:end; flex-wrap:wrap; gap:12px; margin-block:12px; }
+.nx-personal-tasks__filters label { display:grid; gap:5px; min-width:min(100%,220px); }
 @media(max-width:500px) { .nx-personal-tasks__form { grid-template-columns:minmax(0,1fr); } }

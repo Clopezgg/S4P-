@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Badge, Icon, IconButton } from '../design-system'
-import { notificationService } from '../services/notificationService'
+import { notificationService, type NotificationPreferences } from '../services/notificationService'
 import './NotificationBell.css'
 
 const IDLE_POLL_INTERVAL_MS = 60000
@@ -20,6 +20,18 @@ export function NotificationBell() {
     // user is actively viewing notifications, keep the panel fresher.
     refetchInterval: open ? OPEN_POLL_INTERVAL_MS : IDLE_POLL_INTERVAL_MS,
     refetchIntervalInBackground: false,
+  })
+  const preferencesQuery = useQuery({
+    queryKey: ['notifications', 'preferences'],
+    queryFn: () => notificationService.getPreferences(),
+    enabled: open,
+  })
+  const preferencesMutation = useMutation({
+    mutationFn: (payload: NotificationPreferences) => notificationService.updatePreferences(payload),
+    onSuccess: (saved) => {
+      queryClient.setQueryData(['notifications', 'preferences'], saved)
+      queryClient.invalidateQueries({ queryKey: ['notifications'] })
+    },
   })
 
   const markReadMutation = useMutation({
@@ -48,6 +60,11 @@ export function NotificationBell() {
 
   const notifications = Array.isArray(notificationsQuery.data) ? notificationsQuery.data : []
   const unreadCount = notifications.filter((note) => note.readAt === null).length
+  const preferences = preferencesQuery.data
+  const savePreference = (change: Partial<NotificationPreferences>) => {
+    if (!preferences || preferencesMutation.isPending) return
+    preferencesMutation.mutate({ ...preferences, ...change })
+  }
 
   return (
     <div className="nx-notification-bell" ref={rootRef}>
@@ -68,6 +85,14 @@ export function NotificationBell() {
       {open ? (
         <div className="nx-notification-bell__panel" role="dialog" aria-label="Notificaciones">
           <div className="nx-notification-bell__panel-header">Notificaciones</div>
+          {preferences ? <details className="nx-notification-bell__preferences">
+            <summary>Preferencias y consentimiento</summary>
+            <label><input type="checkbox" checked={preferences.inAppEnabled} onChange={(event) => savePreference({ inAppEnabled: event.target.checked })} /> Notificaciones dentro de S4P</label>
+            <label><input type="checkbox" checked={preferences.taskRemindersEnabled} onChange={(event) => savePreference({ taskRemindersEnabled: event.target.checked })} /> Recordatorios de pendientes</label>
+            <label><input type="checkbox" checked={preferences.obligationRemindersEnabled} onChange={(event) => savePreference({ obligationRemindersEnabled: event.target.checked })} /> Recordatorios de obligaciones</label>
+            <label>Días de anticipación<input type="number" min={0} max={90} value={preferences.reminderDays} onChange={(event) => savePreference({ reminderDays: Math.min(90, Math.max(0, Number(event.target.value) || 0)) })} /></label>
+            <small>Las preferencias son privadas y se sincronizan entre dispositivos. Las notificaciones push requieren consentimiento separado del navegador.</small>
+          </details> : preferencesQuery.isError ? <p className="nx-notification-bell__empty" role="alert">No se pudieron cargar las preferencias.</p> : null}
           {notificationsQuery.isLoading ? (
             <div className="nx-notification-bell__empty">Cargando…</div>
           ) : notifications.length === 0 ? (

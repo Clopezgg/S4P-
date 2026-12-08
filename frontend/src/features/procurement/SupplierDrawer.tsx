@@ -1,13 +1,18 @@
 import { useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Badge, Button, Input, Modal, Select, Textarea } from '../../design-system'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
+import { Badge, Button, Input, LoadingState, Modal, Select, Textarea } from '../../design-system'
+import { contractPaymentService } from '../../services/contractPaymentService'
 import { procurementService } from '../../services/procurementService'
 import type { Supplier } from '../../types/procurement'
+import { formatMoney } from '../../utils/currency'
+import { useAuth } from '../auth/auth-context'
 import {
   SUPPLIER_PARTY_ROLE_LABELS,
   SUPPLIER_STATUS_LABELS,
   supplierStatusLabel,
 } from '../../utils/statusLabels'
+import './SupplierDrawer.css'
 
 const STATUS_TONE: Record<string, 'neutral' | 'warning' | 'danger' | 'success'> = {
   ACTIVE: 'success',
@@ -31,6 +36,7 @@ const SENSITIVE = new Set(['BLOCKED', 'ARCHIVED'])
  * actualiza de inmediato — sin recargar.
  */
 export function SupplierDrawer({ supplier, onClose }: { supplier: Supplier; onClose: () => void }) {
+  const { user } = useAuth()
   const queryClient = useQueryClient()
   const [form, setForm] = useState({
     legalName: supplier.legalName,
@@ -47,6 +53,19 @@ export function SupplierDrawer({ supplier, onClose }: { supplier: Supplier; onCl
   })
   const [statusTarget, setStatusTarget] = useState('')
   const [statusReason, setStatusReason] = useState('')
+  const mayReadContracts = (user?.permissions ?? []).includes('procurement.contract:read')
+  const contractsQuery = useQuery({
+    queryKey: ['procurement', 'contracts', supplier.companyId, 'supplier-dossier'],
+    queryFn: () => procurementService.listContracts(supplier.companyId),
+    enabled: mayReadContracts,
+  })
+  const ledgerQuery = useQuery({
+    queryKey: ['contract-payment-ledger', supplier.companyId],
+    queryFn: () => contractPaymentService.ledger(supplier.companyId),
+    enabled: mayReadContracts,
+  })
+  const contracts = (contractsQuery.data ?? []).filter((row) => row.supplierId === supplier.id)
+  const ledgerByContract = new Map((ledgerQuery.data?.entries ?? []).map((row) => [row.supplierContractId, row]))
 
   const refresh = (updated: Supplier) => {
     queryClient.setQueriesData<Supplier[]>({ queryKey: ['procurement', 'suppliers'] }, (rows) =>
@@ -96,6 +115,34 @@ export function SupplierDrawer({ supplier, onClose }: { supplier: Supplier; onCl
         </Badge>{' '}
         · {SUPPLIER_PARTY_ROLE_LABELS[supplier.partyRole] ?? supplier.partyRole}
       </p>
+
+      <section className="nx-contractor-dossier" aria-label="Historial contractual y financiero">
+        <div className="nx-contractor-dossier__heading">
+          <div><p className="nx-field__label">Expediente contractual</p><small>Los abonos provienen del libro contractual; no se duplican como movimientos nuevos.</small></div>
+          {mayReadContracts ? <Link to="/finanzas/libro-contractual">Abrir libro contractual</Link> : null}
+        </div>
+        {!mayReadContracts ? <p>No tienes permiso para consultar contratos y pagos.</p> : contractsQuery.isLoading || ledgerQuery.isLoading ? <LoadingState label="Cargando historial contractual…" /> : contractsQuery.isError || ledgerQuery.isError ? <p role="alert">No se pudo consultar el historial contractual.</p> : contracts.length === 0 ? <p>Este tercero no tiene contratos registrados.</p> : (
+          <div className="nx-contractor-dossier__contracts">
+            {contracts.map((contract) => {
+              const ledger = ledgerByContract.get(contract.id)
+              const isIronwork = /verja|port[oó]n|herrer[ií]a|cerco/i.test(`${contract.scopeDescription ?? ''} ${contract.contractNumber}`)
+              return <article key={contract.id} className="nx-contractor-dossier__contract">
+                <div className="nx-contractor-dossier__title"><strong>{contract.contractNumber}</strong>{isIronwork ? <Badge tone="neutral">Verjas y portones</Badge> : null}</div>
+                <dl>
+                  <div><dt>Valor contratado</dt><dd>{formatMoney(contract.value, contract.currencyCode)}</dd></div>
+                  <div><dt>Total abonado conciliado</dt><dd className="nx-home-amount--in">{ledger ? formatMoney(ledger.paidAccumulated, contract.currencyCode) : 'Sin plan de cuotas'}</dd></div>
+                  <div><dt>Saldo contractual</dt><dd className="nx-home-amount--out">{ledger ? formatMoney(ledger.contractBalance, contract.currencyCode) : 'No calculado'}</dd></div>
+                  <div><dt>Estado contractual</dt><dd>{contract.status}</dd></div>
+                  <div><dt>Inicio / fin</dt><dd>{contract.startDate}{contract.endDate ? ` — ${contract.endDate}` : ' — sin fecha final'}</dd></div>
+                  <div><dt>Retención pactada</dt><dd>{contract.retentionPercentage}%</dd></div>
+                </dl>
+                {contract.scopeDescription ? <p>{contract.scopeDescription}</p> : null}
+                {ledger ? <small>{ledger.allocations.filter((row) => !row.reversed).length} imputaciones vigentes · {ledger.installments.filter((row) => row.status === 'PAID').length} cuotas pagadas · {ledger.installments.filter((row) => row.status === 'OVERDUE').length} vencidas</small> : <small>Contrato sin calendario financiero activo.</small>}
+              </article>
+            })}
+          </div>
+        )}
+      </section>
 
       <form
         onSubmit={(event) => {

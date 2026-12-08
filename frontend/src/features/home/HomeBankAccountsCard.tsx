@@ -4,6 +4,7 @@ import { Card, EmptyState, Icon, LoadingState } from '../../design-system'
 import { apiFetch } from '../../services/httpClient'
 import { formatMoney } from '../../utils/currency'
 import { useAuth } from '../auth/auth-context'
+import { bankBrandFor } from '../treasury/bankBrands'
 import { groupBankAccounts, sumAccountBalances, type ExactAccount } from './consolidatedAmounts'
 
 function mask(reference: string | null): string {
@@ -59,9 +60,12 @@ export function HomeBankAccountsCard({ companyId }: { companyId: string }) {
           </div>
           {mayReadRestrictions && !allAvailable && active.length > 0 ? <p>{availability.isError ? 'Disponibilidad no verificada.' : 'Consultando fondos reservados…'}</p> : null}
           <ul className="nx-home__bank-groups">
-            {groups.map(group => <li key={group.key} className="nx-home__bank-group">
+            {groups.map(group => {
+              const brand = bankBrandFor(group.institution)
+              return <li key={group.key} className="nx-home__bank-group">
               <div className="nx-home__bank-group-heading">
-                <Icon name="bank" /><strong>{group.institution}</strong>
+                {brand ? <img className={`nx-home__bank-logo nx-home__bank-logo--${brand.key}`} src={brand.logo} alt={`${brand.name}, logotipo oficial`} /> : <Icon name="bank" />}
+                <strong>{group.institution}</strong>
                 <span>{group.totals.map(row => <span key={row.currency} className={row.amount.startsWith('-') ? 'nx-home-amount--out' : 'nx-home-amount--in'}>{formatMoney(row.amount, row.currency)} · {row.currency}</span>)}</span>
               </div>
               <ul className="nx-home__banks">
@@ -73,7 +77,7 @@ export function HomeBankAccountsCard({ companyId }: { companyId: string }) {
                   {allAvailable && account.status === 'ACTIVE' ? <small>Disponible según reservas: {formatMoney(amounts.get(account.id)!.availableAmount, account.currencyCode)}</small> : null}
                 </li>)}
               </ul>
-            </li>)}
+            </li>})}
           </ul>
           <p>Saldo contable registrado; no es una consulta en línea al banco. Los fondos sin restricciones registradas no equivalen necesariamente a dinero propio.</p>
         </>

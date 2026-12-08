@@ -35,3 +35,32 @@ def test_personal_task_lifecycle_is_private_and_does_not_post_money(client, db_s
     assert result.status_code == 200, result.text
     assert result.json() == []
     assert client.patch(path, json={"status": "DONE"}).status_code == 404
+
+
+def test_personal_task_edit_search_and_recurrence_are_persistent(client, db_session):
+    login_admin(client)
+    company = create_company(client)
+    created = client.post("/api/personal-tasks", json={
+        "companyId": company["id"], "title": "Servicio Tacoma", "category": "Vehículos",
+        "notes": "Revisar llantas", "priority": "HIGH", "scope": "PERSONAL",
+        "dueDate": "2026-12-31", "recurrence": "MONTHLY",
+    })
+    assert created.status_code == 201, created.text
+    task = created.json()
+    updated = client.put(f"/api/personal-tasks/{task['id']}", json={
+        "companyId": company["id"], "title": "Servicio preventivo Tacoma", "category": "Vehículos",
+        "notes": "Llantas y kilometraje", "priority": "HIGH", "scope": "PERSONAL",
+        "dueDate": "2026-12-31", "recurrence": "MONTHLY",
+    })
+    assert updated.status_code == 200, updated.text
+    found = client.get("/api/personal-tasks", params={"companyId": company["id"], "search": "kilometraje"})
+    assert [row["id"] for row in found.json()] == [task["id"]]
+    done = client.patch(f"/api/personal-tasks/{task['id']}/status", json={"status": "DONE"})
+    assert done.status_code == 200, done.text
+    rows = client.get("/api/personal-tasks", params={"companyId": company["id"], "status": "OPEN"}).json()
+    assert len(rows) == 1
+    assert rows[0]["dueDate"] == "2027-01-31"
+    assert rows[0]["generatedFromTaskId"] == task["id"]
+    # Idempotent transition: a repeated DONE request cannot generate a second successor.
+    client.patch(f"/api/personal-tasks/{task['id']}/status", json={"status": "DONE"})
+    assert len(client.get("/api/personal-tasks", params={"companyId": company["id"], "status": "OPEN"}).json()) == 1
