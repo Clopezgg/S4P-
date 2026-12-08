@@ -48,6 +48,7 @@ from app.api.routes import (
     project_management,
     projects,
     quality,
+    real_estate,
     reports,
     rfi,
     safety,
@@ -193,6 +194,7 @@ def create_app() -> FastAPI:
     app.include_router(submittals.router, prefix="/api")
     app.include_router(site_reports.router, prefix="/api")
     app.include_router(quality.router, prefix="/api")
+    app.include_router(real_estate.router, prefix="/api")
     app.include_router(safety.router, prefix="/api")
     app.include_router(audit.router, prefix="/api")
     app.include_router(approvals.router, prefix="/api")
