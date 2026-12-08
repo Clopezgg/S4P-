@@ -37,4 +37,8 @@ class RealEstateProperty(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     area_square_meters: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
     boundaries: Mapped[str | None] = mapped_column(String(2000), nullable=True)
     coordinates: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    ina_document_reference: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    full_domain_status: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    deed_reference: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    tax_identifier: Mapped[str | None] = mapped_column(String(120), nullable=True)
     notes: Mapped[str | None] = mapped_column(String(4000), nullable=True)

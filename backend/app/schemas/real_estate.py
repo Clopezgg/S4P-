@@ -23,7 +23,15 @@ class RealEstatePropertyCreate(CamelModel):
     area_square_meters: Decimal | None = None
     boundaries: str | None = None
     coordinates: str | None = None
+    ina_document_reference: str | None = Field(default=None, max_length=255)
+    full_domain_status: str | None = Field(default=None, max_length=255)
+    deed_reference: str | None = Field(default=None, max_length=255)
+    tax_identifier: str | None = Field(default=None, max_length=120)
     notes: str | None = None
+
+
+class RealEstatePropertyUpdate(RealEstatePropertyCreate):
+    company_id: uuid.UUID | None = None
 
 
 class RealEstatePropertyResponse(RealEstatePropertyCreate):

@@ -15,5 +15,9 @@ export interface RealEstateProperty {
   areaSquareMeters: string | null
   boundaries: string | null
   coordinates: string | null
+  inaDocumentReference: string | null
+  fullDomainStatus: string | null
+  deedReference: string | null
+  taxIdentifier: string | null
   notes: string | null
 }
