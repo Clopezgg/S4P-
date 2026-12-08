@@ -21,9 +21,9 @@ export interface CashForecast {
 }
 
 export const cashForecastService = {
-  get: (companyId: string, signal?: AbortSignal) =>
+  get: (companyId: string, days = 91, signal?: AbortSignal) =>
     apiFetch<CashForecast>(
-      `/financial-control/cash-forecast?companyId=${encodeURIComponent(companyId)}`,
+      `/financial-control/cash-forecast?companyId=${encodeURIComponent(companyId)}&days=${days}`,
       { signal },
     ),
 }

@@ -10,4 +10,5 @@ export {
   type CashFlowRange,
   type CashFlowRow,
   type CashFlowSummaryData,
+  type ProjectionHorizon,
 } from './useCashFlowSeries'

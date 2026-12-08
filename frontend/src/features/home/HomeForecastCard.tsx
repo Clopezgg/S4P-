@@ -9,6 +9,7 @@ import {
   type CashFlowGranularityOption,
   type CashFlowMode,
   type CashFlowRange,
+  type ProjectionHorizon,
 } from '../finance/cashflow'
 
 /**
@@ -24,12 +25,14 @@ export function HomeForecastCard({ companyId }: { companyId: string }) {
   const [mode, setMode] = useState<CashFlowMode>('REALIZADO')
   const [range, setRange] = useState<CashFlowRange>('3M')
   const [granularity, setGranularity] = useState<CashFlowGranularityOption>('auto')
+  const [projectionDays, setProjectionDays] = useState<ProjectionHorizon>(91)
 
   const { rows, summary, hasMovement, isLoading, isError, refetch } = useCashFlowSeries({
     companyId,
     mode,
     range,
     granularity,
+    projectionDays,
   })
   const currency = summary?.currencyCode
 
@@ -42,6 +45,8 @@ export function HomeForecastCard({ companyId }: { companyId: string }) {
         onRangeChange={setRange}
         granularity={granularity}
         onGranularityChange={setGranularity}
+        projectionDays={projectionDays}
+        onProjectionDaysChange={setProjectionDays}
         compact
       />
 

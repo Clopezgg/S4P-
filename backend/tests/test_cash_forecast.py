@@ -94,6 +94,24 @@ def test_cash_forecast_uses_company_currency_without_treasury_accounts(client):
     assert response.json()["currencyCode"] == "USD"
 
 
+def test_cash_forecast_supports_exact_operational_horizons(client):
+    login_admin(client)
+    company, _bank, _expense, _payable, _supplier = _setup(client)
+
+    response = client.get(
+        f"/api/financial-control/cash-forecast?companyId={company['id']}&days=15"
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert len(body["weeks"]) == 3
+    as_of = date.fromisoformat(body["asOf"])
+    assert date.fromisoformat(body["weeks"][-1]["weekEnd"]) == as_of + timedelta(days=14)
+    assert client.get(
+        f"/api/financial-control/cash-forecast?companyId={company['id']}&days=366"
+    ).status_code == 422
+
+
 def test_forecast_keeps_currencies_separate_and_extends_horizon(client, monkeypatch):
     login_admin(client)
     company, bank, _expense, _payable, _supplier = _setup(client)
