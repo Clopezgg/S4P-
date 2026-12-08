@@ -16,7 +16,8 @@ Esta matriz registra estado funcional, no porcentaje ni equivalencia con SAP. `L
 | AGEN-01 | Agenda privada persistente | 🟣 En certificación | PR #17 y vínculos operativos (`867cfd7`) | Migración, sincronización y móvil productivo |
 | ROOT-01 | Rol ROOT OWNER y RBAC | 🟣 En certificación | PR #19 | CI y fusión controlada |
 | ROOT-02 | Configuración modular por compañía | 🔵 GitHub | Persistencia, auditoría, UI y ocultamiento integral (`be996b9`) | Migración `c81f9a2d4e30`, PostgreSQL / LIVE |
-| ROOT-03 | PIN, MFA y passkeys | 🟡 Parcial | Autenticación y sesiones existentes | Ceremonia WebAuthn y recuperación certificadas |
+| ROOT-03 | PIN maestro y reautenticación | 🔵 GitHub | Argon2, bloqueo, auditoría y expiración por sesión (`53ad6d4`) | Migración `c04f6a8b1d53`, PostgreSQL / LIVE |
+| ROOT-04 | MFA y passkeys | 🟡 Parcial | Sesiones y revocación existentes | Ceremonia WebAuthn, segundo factor y recuperación certificadas |
 | AA-01 | Expedientes inmobiliarios | 🔵 GitHub | Backend, UI editable, permisos, auditoría y campos jurídicos (`cb7ce74`) | Migraciones `d91f4a6b2e10`/`b93e5f7a0c42`, PostgreSQL / LIVE |
 | AA-02 | Historial financiero inmobiliario | 🔵 GitHub | Conciliación por proyecto autoritativo (`4d087de`) | Recorrido con datos reales |
 | PM-01 | Vehículos y mantenimiento | 🔵 GitHub | Expediente enlazado a Equipment, combustible y mantenimiento (`21345b6`) | Migración `e60b1d3f7a20`, PostgreSQL / LIVE |
