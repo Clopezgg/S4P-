@@ -46,6 +46,7 @@ from app.models.permission import (
     UserCompanyAccess,
     UserProjectAccess,
 )
+from app.models.personal_task import PersonalTask
 from app.models.planning import Milestone, Task
 from app.models.procurement import (
     GoodsReceipt,
@@ -158,6 +159,7 @@ __all__ = [
     "NumberSequence",
     "Opportunity",
     "Permission",
+    "PersonalTask",
     "PhysicalCount",
     "PhysicalCountLine",
     "PostingRule",

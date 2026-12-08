@@ -338,3 +338,12 @@
 .nx-home__bank-group-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .nx-home__bank-group-heading > span { margin-left: auto; display: grid; gap: 4px; text-align: right; }
 .nx-home__bank-group .nx-home__banks { margin: 0; }
+
+.nx-personal-tasks__form { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin-block:12px; }
+.nx-personal-tasks__form label { display:grid; gap:5px; min-width:0; }
+.nx-personal-tasks__form input,.nx-personal-tasks__form select { width:100%; min-width:0; box-sizing:border-box; min-height:44px; }
+.nx-personal-tasks__wide { grid-column:1/-1; }
+.nx-personal-tasks__row { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:12px 0; border-bottom:1px solid var(--nx-color-border,#dfe7e2); }
+.nx-personal-tasks__row > div:first-child { display:grid; gap:4px; min-width:0; overflow-wrap:anywhere; flex:1; }
+.nx-personal-tasks__actions { display:flex; flex-wrap:wrap; gap:8px; }
+@media(max-width:500px) { .nx-personal-tasks__form { grid-template-columns:minmax(0,1fr); } }
