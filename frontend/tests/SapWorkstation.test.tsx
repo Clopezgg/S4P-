@@ -343,7 +343,7 @@ describe('SapWorkstation — anatomía, screen frame y status bar', () => {
     expect(within(status).getByText('Listo')).toBeInTheDocument()
     expect(within(status).getByText('Constructora Nexora')).toBeInTheDocument()
     expect(within(status).getByText('Vista empresa · sin proyecto')).toBeInTheDocument()
-    expect(within(status).getByText(/Período 2026 · P01 · Abierto/)).toBeInTheDocument()
+    expect(await within(status).findByText(/Período 2026 · P01 · Abierto/)).toBeInTheDocument()
     expect(within(status).getByText('Edición bloqueada')).toBeInTheDocument()
     expect(within(status).getByText('Administradora')).toBeInTheDocument()
   })

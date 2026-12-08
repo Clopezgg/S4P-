@@ -3,6 +3,7 @@ import { NavLink, useLocation } from 'react-router-dom'
 import { filterNavGroups, filterSimpleNavGroups } from '../app/navigation'
 import { Icon } from '../design-system'
 import { useAuth } from '../features/auth/auth-context'
+import { useModuleVisibility } from '../hooks/useModuleVisibility'
 
 interface NavListProps {
   onNavigate?: () => void
@@ -19,9 +20,10 @@ export function NavList({ onNavigate, variant = 'sidebar' }: NavListProps) {
   const { pathname } = useLocation()
   const [query, setQuery] = useState('')
   const [showAdvanced, setShowAdvanced] = useState(false)
+  const hiddenGroups = useModuleVisibility()
   const groups = useMemo(
-    () => filterSimpleNavGroups(user?.permissions, showAdvanced || query.trim().length > 0),
-    [user?.permissions, showAdvanced, query],
+    () => filterSimpleNavGroups(user?.permissions, showAdvanced || query.trim().length > 0, hiddenGroups),
+    [user?.permissions, showAdvanced, query, hiddenGroups],
   )
 
   const normalized = query.trim().toLowerCase()
@@ -35,7 +37,7 @@ export function NavList({ onNavigate, variant = 'sidebar' }: NavListProps) {
     : groups
 
   const isDrawer = variant === 'drawer'
-  const allGroups = filterNavGroups(user?.permissions)
+  const allGroups = filterNavGroups(user?.permissions, hiddenGroups)
   const currentGroup = allGroups.find(group => group.items.some(item => item.path === pathname)) ?? allGroups.find(group => group.items.some(item => pathname.startsWith(item.path + '/')))
   const visiblePaths = new Set(filteredGroups.flatMap(group => group.items.map(item => item.path)))
   const contextual = currentGroup?.items.filter(item => !visiblePaths.has(item.path)) ?? []

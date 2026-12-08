@@ -17,4 +17,10 @@ describe('executiveWorkspaces', () => {
     expect(executiveWorkspaces(grants, 'tesoreria').flatMap(group => group.links.map(link => link.path))).toContain('/finanzas/tesoreria')
     expect(executiveWorkspaces(grants, 'conciliación', true)).toEqual([])
   })
+  it('removes hidden modules from every directory mode', () => {
+    const grants = ['treasury.account:read', 'project:read']
+    const hidden = new Set(['finanzas'])
+    expect(executiveWorkspaces(grants, '', false, hidden).flatMap(group => group.links.map(link => link.path))).not.toContain('/finanzas/tesoreria')
+    expect(executiveWorkspaces(grants, '', true, hidden).flatMap(group => group.links.map(link => link.path))).not.toContain('/finanzas/tesoreria')
+  })
 })

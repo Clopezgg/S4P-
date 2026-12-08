@@ -39,6 +39,7 @@ from app.api.routes import (
     intelligence,
     master_data,
     master_dimensions,
+    module_configuration,
     notifications,
     obligation_plans,
     personal_tasks,
@@ -171,6 +172,7 @@ def create_app() -> FastAPI:
     app.include_router(master_data.router, prefix="/api")
     app.include_router(access_management.router, prefix="/api")
     app.include_router(master_dimensions.router, prefix="/api")
+    app.include_router(module_configuration.router, prefix="/api")
     app.include_router(company_management.router, prefix="/api")
     app.include_router(fiscal.router, prefix="/api")
     app.include_router(accounting.router, prefix="/api")

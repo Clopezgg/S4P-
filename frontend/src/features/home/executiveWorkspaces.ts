@@ -17,12 +17,12 @@ const workspaces = [
 const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('es')
 
 /** Only links already registered in the permission-filtered navigation are exposed. */
-export function executiveWorkspaces(permissions: string[], search = '', advanced = false) {
-  const items = filterNavGroups(permissions).flatMap(group => group.items)
+export function executiveWorkspaces(permissions: string[], search = '', advanced = false, hiddenModules: ReadonlySet<string> = new Set()) {
+  const items = filterNavGroups(permissions, hiddenModules).flatMap(group => group.items)
   const byPath = new Map(items.map(item => [item.path, item]))
   const term = normalize(search.trim())
   if (advanced) {
-    return filterNavGroups(permissions).map(group => ({
+    return filterNavGroups(permissions, hiddenModules).map(group => ({
       title: group.label,
       description: 'Funciones avanzadas autorizadas',
       links: group.items.filter(item => !term || normalize(group.label + ' ' + item.label).includes(term)),

@@ -145,9 +145,9 @@ export const simpleNavGroups: NavGroup[] = [
 ]
 
 /** API histórica usada por el workstation SAP y sus reglas RBAC. */
-export function filterNavGroups(permissions: string[] | undefined): NavGroup[] {
+export function filterNavGroups(permissions: string[] | undefined, hiddenGroups: ReadonlySet<string> = new Set()): NavGroup[] {
   const grants = new Set(permissions ?? [])
-  return navGroups
+  return navGroups.filter(group => !hiddenGroups.has(group.key))
     .map(group => ({
       ...group,
       items: group.items.filter(
@@ -158,13 +158,13 @@ export function filterNavGroups(permissions: string[] | undefined): NavGroup[] {
 }
 
 /** Shell moderno: solo seis accesos cotidianos; opt-in para la navegación avanzada. */
-export function filterSimpleNavGroups(permissions: string[] | undefined, includeAdvanced = false): NavGroup[] {
+export function filterSimpleNavGroups(permissions: string[] | undefined, includeAdvanced = false, hiddenGroups: ReadonlySet<string> = new Set()): NavGroup[] {
   const grants = new Set(permissions ?? [])
   const primaryPaths = new Set(simpleNavGroups.flatMap(group => group.items.map(item => item.path)))
   const groups: NavGroup[] = includeAdvanced
     ? [
         ...simpleNavGroups,
-        ...navGroups.map(group => ({
+        ...navGroups.filter(group => !hiddenGroups.has(group.key)).map(group => ({
           ...group,
           key: 'advanced-' + group.key,
           label: 'Avanzado · ' + group.label,

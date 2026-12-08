@@ -12,6 +12,7 @@ import { Button, CommandPalette, Drawer, type CommandItem } from '../design-syst
 import { useAuth } from '../features/auth/auth-context'
 import { useActiveCompany } from '../hooks/useActiveCompany'
 import { useTheme } from '../theme/theme-context'
+import { useModuleVisibility } from '../hooks/useModuleVisibility'
 import { globalSearch } from '../services/searchService'
 import { displayUserName } from '../utils/identityLabels'
 import './AppLayout.css'
@@ -28,7 +29,8 @@ export function AppLayout() {
   const { activeFamily } = useTheme()
   const { user, logout } = useAuth()
   const isSapGui = activeFamily === 'sap-gui'
-  const visibleGroups = useMemo(() => filterNavGroups(user?.permissions), [user?.permissions])
+  const hiddenGroups = useModuleVisibility()
+  const visibleGroups = useMemo(() => filterNavGroups(user?.permissions, hiddenGroups), [user?.permissions, hiddenGroups])
 
   const commandItems = useMemo<CommandItem[]>(
     () =>
