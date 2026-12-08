@@ -23,8 +23,8 @@ from app.models.treasury import TreasuryAccount
 from app.schemas.dashboard import (
     CashFlowPointResponse,
     DashboardSummaryResponse,
-    ScopeAmountResponse,
     DestinationAmountResponse,
+    ScopeAmountResponse,
 )
 from app.services import fiscal_service, permission_service
 
