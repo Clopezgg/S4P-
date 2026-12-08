@@ -201,7 +201,7 @@ export function ProjectWorkHome({ projectId }: { projectId: string }) {
     </Card>:null}
     <section className="nx-home__grid nx-work-summary" aria-label="Resumen de gastos de la obra">
       <StatCard label="Todos los gastos de esta obra" value={formatMoney(data.totalExpenses, data.currencyCode)} />
-      {data.totalPaid != null ? <StatCard label="Pagos vigentes de esta obra" value={formatMoney(data.totalPaid, data.currencyCode)} /> : null}
+      {data.totalPaid != null ? <StatCard label="Desembolsos acumulados de esta obra" value={formatMoney(data.totalPaid, data.currencyCode)} /> : null}
       <StatCard label="Remesas identificadas para esta obra" value={data.totalRemittances === null ? 'Sin permiso de consulta' : formatMoney(data.totalRemittances, data.currencyCode)} />
       <StatCard label="Trabajos vinculados" value={data.projects.filter(row => row.id !== projectId).length} />
       {isFiltered ? <StatCard label="Gastos con filtros" value={formatMoney(data.filteredTotalExpenses, data.currencyCode)} /> : null}
@@ -212,7 +212,8 @@ export function ProjectWorkHome({ projectId }: { projectId: string }) {
       <p>Cada trabajo conserva su propio detalle. El total de la obra los suma una sola vez.</p>
       <Table rows={data.projects} getRowKey={row => row.id} columns={[
         { key: 'name', header: 'Proyecto / trabajo', render: row => row.id === projectId ? `${row.name} · gastos directos` : <button className="nx-link-button" onClick={() => setActiveProject(row.id)}>{row.name}</button> },
-        { key: 'total', header: 'Gastos', numeric: true, render: row => formatMoney(row.totalExpenses, data.currencyCode) },
+        { key: 'total', header: 'Gastos contables', numeric: true, render: row => formatMoney(row.totalExpenses, data.currencyCode) },
+        { key: 'paid', header: 'Desembolsos', numeric: true, render: row => row.totalPaid != null ? formatMoney(row.totalPaid, data.currencyCode) : '—' },
       ]} />
       {!p.parentProjectId && grants.has('project:create') ? <form className="nx-work-create" onSubmit={event => { event.preventDefault(); if (workName.trim()) createWork.mutate() }}>
         <Input label="Nuevo trabajo de esta obra" value={workName} maxLength={255} required onChange={event => setWorkName(event.target.value)} placeholder="Verjas, Cerco perimetral, Techo, Acabados…" />
@@ -220,6 +221,16 @@ export function ProjectWorkHome({ projectId }: { projectId: string }) {
         {createWork.error ? <p role="alert">{createWork.error.message}</p> : null}
       </form> : null}
     </Card>
+    {data.payments ? <Card title="Historial de desembolsos">
+      <p>Pagos vigentes imputados a esta obra y sus trabajos, incluidos anticipos y adquisición de activos. No se suman nuevamente a los gastos contables.</p>
+      {data.payments.length ? <Table rows={data.payments} getRowKey={row => row.id} columns={[
+        { key: 'date', header: 'Fecha', render: row => row.effectiveDate.split('-').reverse().join('/') },
+        { key: 'project', header: 'Destino', render: row => projectNames.get(row.projectId) ?? '—' },
+        { key: 'description', header: 'Concepto', render: row => <div className="nx-payment-cell"><strong>{row.description || row.documentNumber}</strong><small>{row.documentNumber}</small></div> },
+        { key: 'amount', header: 'Desembolso', numeric: true, render: row => formatMoney(row.amount, data.currencyCode) },
+      ]} /> : <EmptyState title="Sin desembolsos registrados" />}
+      {(data.paymentCount ?? 0) > data.payments.length ? <p className="nx-field__hint">Se muestran los {data.payments.length} movimientos más recientes de {data.paymentCount}. El total incluye todos.</p> : null}
+    </Card> : null}
     <div id="gastos-de-la-obra"><Card title="Todos los gastos">
       <p>Gastos contabilizados de esta obra y sus trabajos. Los reversos se muestran para conservar el historial.</p>
       <div className="nx-treasury__form">
