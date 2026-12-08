@@ -199,6 +199,7 @@ export function ProjectWorkHome({ projectId }: { projectId: string }) {
       </div>
       {closeWork.error ? <p role="alert">{closeWork.error.message}</p>:null}
     </Card>:null}
+    {p.description ? <Card title="Información del expediente"><p>{p.description}</p></Card> : null}
     <section className="nx-home__grid nx-work-summary" aria-label="Resumen de gastos de la obra">
       <StatCard label="Todos los gastos de esta obra" value={formatMoney(data.totalExpenses, data.currencyCode)} />
       {data.totalPaid != null ? <StatCard label="Desembolsos acumulados de esta obra" value={formatMoney(data.totalPaid, data.currencyCode)} /> : null}
