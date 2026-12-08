@@ -64,6 +64,9 @@ const IMPLEMENTED_ROUTES: Record<string, LazyRoute> = {
   '/finanzas/activos': async () => ({
     Component: (await import('../features/assets/FixedAssetsPage')).FixedAssetsPage,
   }),
+  '/finanzas/patrimonio-inmobiliario': async () => ({
+    Component: (await import('../features/assets/RealEstatePage')).RealEstatePage,
+  }),
   '/proyectos': async () => ({
     Component: (await import('../features/projects/ProjectsPage')).ProjectsPage,
   }),
