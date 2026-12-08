@@ -191,6 +191,7 @@ describe('HomePage', () => {
     expect(screen.getByRole('link', { name: 'Verjas y portones' })).toHaveAttribute('href', '/proyectos/p1')
     expect(screen.getByText('Total en bancos · HNL')).toBeInTheDocument()
     expect(screen.getByText('••••5852 · HNL')).toBeInTheDocument()
+    expect(screen.getByText('Operativa')).toBeInTheDocument()
   })
 
   it('shows the project home with real module shortcuts for Project Manager', async () => {

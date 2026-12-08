@@ -339,3 +339,9 @@
 .nx-home__bank-totals > div { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .nx-home-commitments__row .nx-home-due--urgent { color: var(--nx-color-negative, #b42335); font-weight: 700; }
 .nx-home-commitments__row .nx-home-due--soon { color: var(--nx-color-warning, #a15b00); font-weight: 700; }
+
+.nx-home__bank-groups { display: grid; gap: 12px; list-style: none; margin: 0; padding: 0; }
+.nx-home__bank-group { border: 1px solid var(--nx-color-border, #dfe7e2); border-radius: 10px; padding: 12px; min-width: 0; }
+.nx-home__bank-group-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.nx-home__bank-group-heading > span { margin-left: auto; display: grid; gap: 4px; text-align: right; }
+.nx-home__bank-group .nx-home__banks { margin: 0; }
