@@ -68,6 +68,7 @@ from app.models.project import Project
 from app.models.project_setup import ProjectSetupRun
 from app.models.quality import CorrectiveAction, NonConformance, QualityInspection
 from app.models.rate_limit import RateLimitBucket as RateLimitBucket
+from app.models.real_estate import RealEstateProperty
 from app.models.resource_posting import ResourcePostingConfig
 from app.models.rfi import RequestForInformation
 from app.models.role import Role
@@ -175,6 +176,7 @@ __all__ = [
     "QualityInspection",
     "Quotation",
     "ReconciliationMatch",
+    "RealEstateProperty",
     "Remittance",
     "RequestForInformation",
     "RequestForQuotation",
