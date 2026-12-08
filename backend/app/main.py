@@ -40,6 +40,7 @@ from app.api.routes import (
     master_dimensions,
     notifications,
     obligation_plans,
+    personal_tasks,
     preferences,
     procurement,
     project_budget_management,
@@ -162,6 +163,7 @@ def create_app() -> FastAPI:
     app.include_router(contract_payments.router, prefix="/api")
     app.include_router(commitments.router, prefix="/api")
     app.include_router(obligation_plans.router, prefix="/api")
+    app.include_router(personal_tasks.router, prefix="/api")
     app.include_router(work_needs.router, prefix="/api")
     app.include_router(master_data.router, prefix="/api")
     app.include_router(access_management.router, prefix="/api")

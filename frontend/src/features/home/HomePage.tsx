@@ -14,6 +14,7 @@ import { HomeBankAccountsCard } from './HomeBankAccountsCard'
 import { ExecutiveModuleDirectory } from './ExecutiveModuleDirectory'
 import { HomeCashDestinations } from './HomeCashDestinations'
 import { HomeExpenseDestinations } from './HomeExpenseDestinations'
+import { HomePersonalTasks } from './HomePersonalTasks'
 import { HomeCommitmentsCard } from './HomeCommitmentsCard'
 import { Button, Card, EmptyState, ErrorState, Icon, LoadingState, StatCard } from '../../design-system'
 import { ProjectWorkHome } from './ProjectWorkHome'
@@ -113,6 +114,7 @@ export function HomePage() {
             <MiTrabajoHoy summary={companySummaryQuery.data} />
 
             <HomeCommitmentsCard companyId={activeCompanyId} />
+            <HomePersonalTasks key={activeCompanyId} companyId={activeCompanyId} />
               </div>
               <aside className="nx-signature-home-inspector" aria-label="Posición financiera y proyección">
                 <HomeBankAccountsCard companyId={activeCompanyId} />
