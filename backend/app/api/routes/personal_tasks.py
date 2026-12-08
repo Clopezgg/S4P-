@@ -12,6 +12,10 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_db
 from app.core.business_time import business_today
 from app.models.personal_task import PersonalTask
+from app.models.project import Project
+from app.models.real_estate import RealEstateProperty
+from app.models.vehicle import VehicleProfile
+from app.models.supplier import Supplier
 from app.schemas.base import CamelModel
 from app.security.obligation_access import private_user
 from app.services.permission_service import assert_company_access
@@ -26,6 +30,15 @@ class TaskCreate(CamelModel):
     scope: Literal["PERSONAL", "BUSINESS", "THIRD_PARTY"] = "PERSONAL"
     priority: Literal["LOW", "NORMAL", "HIGH"] = "NORMAL"
     due_date: date | None = None
+    linked_entity_type: Literal["PROJECT", "PROPERTY", "VEHICLE", "CONTRACTOR"] | None = None
+    linked_entity_id: uuid.UUID | None = None
+
+    @field_validator("linked_entity_id")
+    @classmethod
+    def link_pair(cls, value, info):
+        if (value is None) != (info.data.get("linked_entity_type") is None):
+            raise ValueError("linkedEntityType y linkedEntityId deben enviarse juntos")
+        return value
 
     @field_validator("title", "context", mode="before")
     @classmethod
@@ -48,6 +61,7 @@ def _response(task: PersonalTask) -> TaskResponse:
     return TaskResponse(
         id=task.id, company_id=task.company_id, title=task.title, context=task.context,
         scope=task.scope, priority=task.priority, due_date=task.due_date,
+        linked_entity_type=task.linked_entity_type, linked_entity_id=task.linked_entity_id,
         status=task.status, completed_date=task.completed_date,
         days_until_due=(task.due_date - business_today()).days if task.due_date else None,
     )
@@ -70,6 +84,11 @@ def list_tasks(
 def create_task(payload: TaskCreate, db: Session = Depends(get_db), current=Depends(private_user)):
     user, _roles = current
     assert_company_access(db, user_id=user.id, resource="core.company", action="read", company_id=payload.company_id)
+    if payload.linked_entity_id:
+        models = {"PROJECT": Project, "PROPERTY": RealEstateProperty, "VEHICLE": VehicleProfile, "CONTRACTOR": Supplier}
+        linked = db.get(models[payload.linked_entity_type], payload.linked_entity_id)
+        if linked is None or linked.company_id != payload.company_id:
+            raise HTTPException(422, "El expediente vinculado no pertenece a la compañía activa")
     row = PersonalTask(**payload.model_dump(), owner_user_id=user.id, status="OPEN")
     db.add(row)
     db.flush()
