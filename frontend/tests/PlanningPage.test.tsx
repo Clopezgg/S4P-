@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { renderApp } from './testUtils'
 
@@ -27,7 +27,8 @@ describe('PlanningPage', () => {
 
     render(renderApp('/proyectos/planeacion'))
     fireEvent.change(await screen.findByLabelText('Proyecto'), { target: { value: 'p1' } })
-    expect(await screen.findByText('Preparación')).toBeInTheDocument()
+    expect(await within(await screen.findByRole('region', { name: 'Cronograma de ejecución' })).findByText('Preparación', { exact: false })).toBeInTheDocument()
+    expect(await screen.findByRole('cell', { name: 'Preparación', exact: true })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Nueva tarea' }))
     fireEvent.change(screen.getByLabelText('Nombre'), { target: { value: 'Cimentación' } })

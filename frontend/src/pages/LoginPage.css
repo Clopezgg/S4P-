@@ -152,3 +152,18 @@
 
 .nx-login__connected-link{display:block;text-align:center;border-radius:7px;padding:12px;background:#101D35;color:#F3F1EB;font-weight:700;text-decoration:none;border:1px solid #C9A05A}
 .nx-login__connected-link:hover,.nx-login__connected-link:focus-visible{background:#253954;outline:2px solid #C9A05A;outline-offset:2px}
+
+/* Approved Signature access identity; independent of saved session themes. */
+.nx-login{background:#f8f7f4;color:#171b19}
+.nx-login__card{background:#fff;border:1px solid #e1e4df;border-top:1px solid #e1e4df;box-shadow:0 12px 42px #17251b0a;border-radius:12px;max-width:420px}
+.nx-login__brand{justify-content:flex-start;padding:0 0 20px;border-bottom:1px solid #e1e4df}
+.nx-login__signature{display:flex;align-items:center;gap:18px;color:#171b19}
+.nx-login__signature strong{font-size:42px;letter-spacing:-.07em;line-height:1}
+.nx-login__signature strong span{color:#075e40}
+.nx-login__signature small{font-size:11px;font-weight:700;letter-spacing:.22em;border-left:1px solid #cbd1cb;padding-left:16px}
+.nx-login__title{font-family:Georgia,serif;font-size:30px;color:#171b19}
+.nx-login__subtitle,.nx-login__remember,.nx-login__footer{color:#505b56}
+.nx-login .nx-login__submit,.nx-login__connected-link{background:#075e40;border-color:#075e40;color:#fff}
+.nx-login .nx-login__submit:hover,.nx-login__connected-link:hover{background:#064b34}
+.nx-login__password-toggle{color:#075e40}
+.nx-login__connected-link:focus-visible{outline-color:#075e40}
