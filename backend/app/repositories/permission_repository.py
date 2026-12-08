@@ -18,6 +18,7 @@ from app.models.role import Role
 # procurement/inventory (Track C). No se inventan permisos para recursos que
 # todavía no existen.
 _BASE_PERMISSIONS: tuple[tuple[str, str, str], ...] = (
+    ("intelligence.insight", "read", "Consultar S4P Intelligence en modo lectura"),
     # SYS / ROOT OWNER.  Configuration authority does not grant financial
     # posting, reversal, or unrestricted data access by itself.
     ("sys.module", "read", "Ver configuración dinámica de módulos"),
