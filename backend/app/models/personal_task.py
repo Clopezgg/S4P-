@@ -27,6 +27,8 @@ class PersonalTask(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     context: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    linked_entity_type: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    linked_entity_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     scope: Mapped[str] = mapped_column(String(24), nullable=False)
     priority: Mapped[str] = mapped_column(String(16), nullable=False)
     due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
