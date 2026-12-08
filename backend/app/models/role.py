@@ -15,6 +15,9 @@ if TYPE_CHECKING:
 # permisos (que cada track de dominio va completando incrementalmente,
 # ver docs/RBAC.md).
 ROLE_NAMES = (
+    # Distinct from Administrator: it never bypasses the server-side RBAC,
+    # company isolation, or financial authorization invariants.
+    "Root Owner",
     "Administrator",
     "Finance Manager",
     "Treasury Manager",
