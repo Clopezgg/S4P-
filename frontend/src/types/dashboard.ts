@@ -9,7 +9,17 @@ export interface ScopeAmount {
   amount: string
 }
 
+export interface TreasuryPeriod {
+  dateFrom: string
+  dateTo: string
+  currency: string
+  inflows: string
+  outflows: string
+  destinations: { projectId: string | null; label: string; outflow: string }[]
+}
+
 export interface DashboardSummary {
+  treasuryPeriod?: TreasuryPeriod | null
   treasuryBalance: string
   periodIncome: string
   periodExpense: string

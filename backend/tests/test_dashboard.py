@@ -539,6 +539,7 @@ def test_dashboard_financial_kpis_are_authorized_per_domain(client, db_session):
 
     treasury = summary("treasury")
     assert treasury["treasuryBalance"] == "100.00"
+    assert treasury["treasuryPeriod"] is None
     assert Decimal(treasury["periodExpense"]) == 0
     assert treasury["overduePayables"] == 0
     assert Decimal(treasury["receivablesOutstanding"]) == 0
@@ -546,6 +547,7 @@ def test_dashboard_financial_kpis_are_authorized_per_domain(client, db_session):
     accounting = summary("accounting")
     assert Decimal(accounting["treasuryBalance"]) == 0
     assert accounting["periodExpense"] == "70.00"
+    assert accounting["treasuryPeriod"] is None
     assert accounting["overduePayables"] == 0
     assert Decimal(accounting["receivablesOutstanding"]) == 0
     assert any(Decimal(point["expense"]) != 0 for point in accounting["cashFlow"])
@@ -658,3 +660,48 @@ def test_dashboard_accounting_aggregate_respects_project_scope(client, db_sessio
     by_project = {row["projectId"]: Decimal(row["amount"]) for row in admin["expensesByDestination"]}
     assert by_project[allowed_project["id"]] == Decimal("11.00")
     assert by_project[denied_project["id"]] == Decimal("19.00")
+
+
+def test_dashboard_cash_destinations_distinguish_accrual_asset_payment_transfer_and_reversal(client):
+    _login(client)
+    company = _financial_dashboard_fixture(client)
+    cid = company["id"]
+    project_response = client.post("/api/projects", json={"companyId": cid, "name": "Terreno QA", "currencyCode": "HNL"})
+    assert project_response.status_code == 201, project_response.text
+    project = project_response.json()
+    bank = client.get(f"/api/treasury/accounts?companyId={cid}").json()[0]
+    asset = create_account(client, company_id=cid, code="1500", name="Terreno", account_type="ASSET")
+    other_gl = create_account(client, company_id=cid, code="1101", name="Banco alterno", account_type="ASSET")
+    other = create_treasury_account(client, company_id=cid, gl_account_id=other_gl["id"])
+    purchase = client.post("/api/accounting/journal-entries", json={
+        "companyId": cid, "scope": "PROJECT", "projectId": project["id"], "currencyCode": "HNL",
+        "effectiveDate": str(business_today()),
+        "lines": [{"accountId": asset["id"], "debitAmount": "20.00"},
+                  {"accountId": bank["glAccountId"], "creditAmount": "20.00"}],
+    })
+    assert purchase.status_code == 201, purchase.text
+    transfer = client.post("/api/treasury/transfers", json={
+        "companyId": cid, "sourceTreasuryAccountId": bank["id"],
+        "destinationTreasuryAccountId": other["id"], "currencyCode": "HNL",
+        "amount": "10.00", "transferDate": str(business_today()),
+    })
+    assert transfer.status_code == 201, transfer.text
+    response = client.get(f"/api/dashboard/summary?companyId={cid}")
+    assert response.status_code == 200, response.text
+    data = response.json()
+    cash = data["treasuryPeriod"]
+    assert Decimal(data["periodExpense"]) == Decimal("70.00")
+    assert Decimal(cash["inflows"]) == Decimal("100.00")
+    assert Decimal(cash["outflows"]) == Decimal("20.00")
+    assert len(cash["destinations"]) == 1
+    assert cash["destinations"][0]["projectId"] == project["id"]
+    assert Decimal(cash["destinations"][0]["outflow"]) == Decimal("20.00")
+    reversed_response = client.post(
+        f"/api/accounting/journal-entries/{purchase.json()['id']}/reverse",
+        json={"reason": "Reversión QA"},
+    )
+    assert reversed_response.status_code == 200, reversed_response.text
+    cash = client.get(f"/api/dashboard/summary?companyId={cid}").json()["treasuryPeriod"]
+    assert Decimal(cash["inflows"]) == Decimal("100.00")
+    assert Decimal(cash["outflows"]) == 0
+    assert cash["destinations"] == []

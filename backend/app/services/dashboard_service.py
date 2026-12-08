@@ -26,7 +26,7 @@ from app.schemas.dashboard import (
     DestinationAmountResponse,
     ScopeAmountResponse,
 )
-from app.services import fiscal_service, permission_service
+from app.services import consolidated_cash_service, fiscal_service, permission_service
 
 
 def _visible_companies(db: Session, *, user_id: uuid.UUID, resource: str) -> list[uuid.UUID] | None:
@@ -406,7 +406,12 @@ def get_summary(
         year_code = fiscal_year.code if fiscal_year is not None else str(fiscal_period.start_date.year)
         period_label = f"{year_code} · P{fiscal_period.period_number:02d}"
 
+    treasury_period = consolidated_cash_service.period_summary(
+        db, user_id=user_id, company_id=company_id, currency=currency_code,
+        date_from=metric_start, date_to=min(metric_end, today),
+    )
     return DashboardSummaryResponse(
+        treasury_period=treasury_period,
         treasury_balance=treasury_balance,
         period_income=period_income,
         period_expense=period_expense,

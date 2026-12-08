@@ -12,6 +12,7 @@ import { MiTrabajoHoy } from './MiTrabajoHoy'
 import { HomeForecastCard } from './HomeForecastCard'
 import { HomeBankAccountsCard } from './HomeBankAccountsCard'
 import { ExecutiveModuleDirectory } from './ExecutiveModuleDirectory'
+import { HomeCashDestinations } from './HomeCashDestinations'
 import { HomeExpenseDestinations } from './HomeExpenseDestinations'
 import { HomeCommitmentsCard } from './HomeCommitmentsCard'
 import { Button, Card, EmptyState, ErrorState, Icon, LoadingState, StatCard } from '../../design-system'
@@ -107,6 +108,7 @@ export function HomePage() {
 
             <div className="nx-signature-home-workspace">
               <div className="nx-signature-home-primary">
+            <HomeCashDestinations period={companySummaryQuery.data.treasuryPeriod} />
             <HomeExpenseDestinations summary={companySummaryQuery.data} />
             <MiTrabajoHoy summary={companySummaryQuery.data} />
 

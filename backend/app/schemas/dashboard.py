@@ -24,7 +24,23 @@ class DestinationAmountResponse(CamelModel):
     amount: Decimal
 
 
+class CashDestinationResponse(CamelModel):
+    project_id: uuid.UUID | None = None
+    label: str
+    outflow: Decimal
+
+
+class TreasuryPeriodResponse(CamelModel):
+    date_from: date
+    date_to: date
+    currency: str
+    inflows: Decimal
+    outflows: Decimal
+    destinations: list[CashDestinationResponse] = Field(default_factory=list)
+
+
 class DashboardSummaryResponse(CamelModel):
+    treasury_period: TreasuryPeriodResponse | None = None
     treasury_balance: Decimal
     period_income: Decimal
     period_expense: Decimal
