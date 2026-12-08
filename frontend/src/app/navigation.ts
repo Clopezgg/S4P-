@@ -45,6 +45,7 @@ export const navGroups: NavGroup[] = [
       { path: '/finanzas/cuentas-por-pagar', label: 'Cuentas por pagar', icon: 'card', requiredAny: read('ap.supplier_invoice:read') },
       { path: '/finanzas/cuentas-por-cobrar', label: 'Cuentas por cobrar', icon: 'receipt', requiredAny: read('ar.customer_invoice:read') },
       { path: '/finanzas/activos', label: 'Activos', icon: 'tag', requiredAny: read('asset.fixed_asset:read') },
+      { path: '/finanzas/patrimonio-inmobiliario', label: 'Terrenos y patrimonio', icon: 'project', requiredAny: read('asset.fixed_asset:read') },
     ],
   },
   {
