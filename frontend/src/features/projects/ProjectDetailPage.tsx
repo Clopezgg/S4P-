@@ -24,7 +24,7 @@ import { projectStatusLabel } from '../../utils/statusLabels'
 import { useActiveContext } from '../context/useActiveContext'
 import { ProjectContractsTab } from './ProjectContractsTab'
 import { ProjectStatusCard } from './ProjectStatusCard'
-import { SignatureProjectOverview } from './SignatureProjectOverview'
+import { SignatureProjectOverview, SignatureProjectProgress } from './SignatureProjectOverview'
 import './ProjectDetailPage.css'
 
 function money(value: string | null, currency: string) {
@@ -513,6 +513,7 @@ export function ProjectDetailPage() {
             </>
           ) : null}
         </dl>
+        <SignatureProjectProgress summary={summary} currency={currency} />
       </header>
 
       <Tabs

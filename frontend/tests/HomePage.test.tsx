@@ -150,6 +150,7 @@ describe('HomePage', () => {
       treasuryBalance: 12000,
       periodIncome: 5000,
       periodExpense: 2000,
+      expensesByDestination: [{ projectId: 'p1', label: 'Verjas y portones', amount: '1500.00' }, { projectId: null, label: 'Gastos generales sin proyecto', amount: '500.00' }],
       activeProjects: 3,
       pendingApprovals: 2,
       overduePayables: 1,
@@ -187,6 +188,8 @@ describe('HomePage', () => {
     expect(within(commitments).getByText(/Sin alertas de vencimiento/)).toBeInTheDocument()
     expect(within(commitments).getByRole('link', { name: 'Ver todo' })).toHaveAttribute('href', '/inicio/compromisos')
     expect(await screen.findByText('Banco Atlántida')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Verjas y portones' })).toHaveAttribute('href', '/proyectos/p1')
+    expect(screen.getByText('Total en bancos · HNL')).toBeInTheDocument()
     expect(screen.getByText('••••5852 · HNL')).toBeInTheDocument()
   })
 

@@ -17,7 +17,7 @@ export function HomeCommitmentsCard({ companyId }: { companyId: string }) {
   const lines = Array.isArray(query.data?.lines) ? query.data.lines : []
   const [scope, setScope] = useState<'ALL' | 'PERSONAL' | 'BUSINESS' | 'THIRD_PARTY'>('ALL')
   const visible = scope === 'ALL' ? lines : lines.filter(item => item.scope === scope)
-  const upcoming = visible.filter(item => item.alertNow).slice(0, 5)
+  const upcoming = [...visible].sort((a, b) => a.daysUntilDue - b.daysUntilDue || a.id.localeCompare(b.id)).slice(0, 10)
   const overdue = visible.filter(item => item.daysUntilDue < 0).length
 
   return (
@@ -50,13 +50,15 @@ export function HomeCommitmentsCard({ companyId }: { companyId: string }) {
               <div className="nx-home-commitments__row" key={item.id}>
                 <div>
                   <strong>{item.title}</strong>
-                  <span>{dueLabel(item.daysUntilDue)} · {item.scope === 'PERSONAL' ? 'Personal' : item.scope === 'THIRD_PARTY' ? 'Terceros' : 'Empresa'}</span>
+                  <span className={item.daysUntilDue <= 0 ? 'nx-home-due--urgent' : item.daysUntilDue <= 7 ? 'nx-home-due--soon' : undefined}>{dueLabel(item.daysUntilDue)} · {item.scope === 'PERSONAL' ? 'Personal' : item.scope === 'THIRD_PARTY' ? 'Terceros' : 'Empresa'}</span>
+                  {item.payee ? <span>{item.payee}</span> : null}
+                  <span>{item.dueDate}</span>
                 </div>
                 <span className="nx-home-commitments__money">
                   {formatMoney(item.remaining, item.currencyCode)}
                 </span>
               </div>
-            )) : <p>Sin alertas de vencimiento para hoy o los próximos 7, 3 y 1 días.</p>}
+            )) : <p>Sin alertas de vencimiento ni obligaciones abiertas dentro de los próximos 30 días.</p>}
           </>
         )}
     </section>

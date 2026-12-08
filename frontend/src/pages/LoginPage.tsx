@@ -94,7 +94,7 @@ export function LoginPage() {
     <div className="nx-login">
       <main className="nx-login__card" aria-labelledby="nx-login-title">
         <div className="nx-login__brand">
-          <img className="nx-login__brand-logo" src="/s4p-logo-light.svg" alt="S4P Enterprise Platform" />
+          <span className="nx-login__signature" aria-label="S4P Enterprise Platform"><strong>S4P<span>.</span></strong><small>SIGNATURE</small></span>
         </div>
 
         <div className="nx-login__head">

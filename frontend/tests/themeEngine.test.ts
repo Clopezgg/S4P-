@@ -244,4 +244,16 @@ describe('Enterprise Theme Architecture (§8-§11, §20)', () => {
       expect(formatMoney(150000, 'HNL')).toBe(baseline)
     }
   })
+  it('Signature Dark preserves the same anatomy and accessible jade contrast', () => {
+    const light = getThemePreset('s4p-horizon-light')
+    const dark = getThemePreset('s4p-dark')
+    expect(dark.name).toBe('S4P Signature Dark')
+    expect(dark.isDark).toBe(true)
+    expect(dark.anatomy).toEqual(light.anatomy)
+    expect(contrastRatio(dark.palette.text, dark.palette.surface)).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio(dark.palette.accentContrast, dark.palette.accent)).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio(dark.shell.sidebarActiveText, dark.shell.sidebarActiveBg)).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio(dark.shell.sidebarText, dark.shell.sidebarBg)).toBeGreaterThanOrEqual(4.5)
+  })
+
 })

@@ -1,3 +1,4 @@
+import { SignatureRecordWorkspace, SignatureFacts } from '../../components/SignatureRecordWorkspace'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import {
@@ -26,6 +27,7 @@ export function PurchaseOrdersPage() {
   const activeCurrency = activeCompany?.functionalCurrencyCode ?? null
   const handleMutationError = useMutationError()
   const [modalOpen, setModalOpen] = useState(false)
+  const [inspectId, setInspectId] = useState<string | null>(null)
   const [supplierId, setSupplierId] = useState<string | null>(null)
   const [description, setDescription] = useState('')
   const [quantity, setQuantity] = useState('')
@@ -130,7 +132,7 @@ export function PurchaseOrdersPage() {
   }
 
   const columns: TableColumn<PurchaseOrder>[] = [
-    { key: 'number', header: 'Número', render: (row) => row.poNumber },
+    { key: 'number', header: 'Número', render: (row) => <button type="button" className="nx-signature-record-link" onClick={() => setInspectId(row.id)}>{row.poNumber}</button> },
     {
       key: 'status',
       header: 'Estado',
@@ -213,6 +215,7 @@ export function PurchaseOrdersPage() {
     )
   }
 
+  const inspected = (ordersQuery.data ?? []).find(row => row.id === inspectId && row.companyId === activeCompanyId)
   const supplierOptions = (suppliersQuery.data ?? []).map((supplier) => ({
     id: supplier.id,
     label: supplier.legalName,
@@ -225,6 +228,7 @@ export function PurchaseOrdersPage() {
         <Button onClick={() => setModalOpen(true)}>Nueva orden</Button>
       </header>
 
+      <SignatureRecordWorkspace title="Expediente de compra" onClose={() => setInspectId(null)} selected={inspected ? <><h3>{inspected.poNumber}</h3><Badge>{inspected.status.replaceAll('_',' ')}</Badge><SignatureFacts items={[{label:'Proveedor',value:(suppliersQuery.data ?? []).find(row => row.id === inspected.supplierId)?.legalName},{label:'Moneda',value:inspected.currencyCode},{label:'Recepción',value:inspected.fulfillmentType === 'GOODS' ? 'Bienes' : 'Servicios'},{label:'Líneas de orden',value:inspected.lines.length},{label:'Conciliación',value:matchesByOrder.get(inspected.id)?.status ?? 'Sin conciliar'}]} /></> : undefined}>
       <Card>
         {ordersQuery.isLoading ? (
           <LoadingState label="Cargando órdenes…" />
@@ -239,6 +243,7 @@ export function PurchaseOrdersPage() {
           />
         )}
       </Card>
+      </SignatureRecordWorkspace>
 
       <Modal open={modalOpen} title="Nueva orden de compra" onClose={() => setModalOpen(false)}>
         <form

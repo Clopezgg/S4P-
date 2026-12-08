@@ -454,6 +454,7 @@ def test_dashboard_period_metrics_group_by_effective_date_not_posted_at(client):
     response = client.get(f"/api/dashboard/summary?companyId={company['id']}")
     assert response.status_code == 200, response.text
     assert float(response.json()["periodExpense"]) == 125.0
+    assert sum(Decimal(row["amount"]) for row in response.json()["expensesByDestination"]) == Decimal("125.00")
 
 
 def test_dashboard_financial_totals_net_formal_reversals(client):
@@ -499,6 +500,7 @@ def test_dashboard_financial_totals_net_formal_reversals(client):
 
     assert after.status_code == 200, after.text
     assert float(after.json()["periodExpense"]) == 0.0
+    assert after.json()["expensesByDestination"] == []
 
 
 def test_dashboard_financial_kpis_are_authorized_per_domain(client, db_session):
@@ -647,3 +649,12 @@ def test_dashboard_accounting_aggregate_respects_project_scope(client, db_sessio
     assert response.status_code == 200, response.text
     # General data remains visible; only the assigned project contributes its project-scoped entry.
     assert Decimal(response.json()["periodExpense"]) == Decimal("81.00")
+    destinations = response.json()["expensesByDestination"]
+    assert sum(Decimal(row["amount"]) for row in destinations) == Decimal("81.00")
+    assert all(row["projectId"] is None for row in destinations)
+    assert all("Dashboard denied" not in row["label"] for row in destinations)
+    _login(client)
+    admin = client.get(f"/api/dashboard/summary?companyId={company['id']}").json()
+    by_project = {row["projectId"]: Decimal(row["amount"]) for row in admin["expensesByDestination"]}
+    assert by_project[allowed_project["id"]] == Decimal("11.00")
+    assert by_project[denied_project["id"]] == Decimal("19.00")

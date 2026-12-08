@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
+import { AuthorizedDocumentPreview } from '../../components/AuthorizedDocumentPreview'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { Badge, Button, Icon } from '../../design-system'
@@ -10,34 +11,6 @@ import type { Project, ProjectFinancialSummary } from '../../types/project'
 import type { Document } from '../../types/document'
 import { formatMoney } from '../../utils/currency'
 
-function AuthorizedDocumentPreview({ evidenceId, title }: { evidenceId: string; title: string }) {
-  const [preview, setPreview] = useState<{ url: string; mime: string } | null>(null)
-  const [state, setState] = useState<'idle' | 'loading' | 'unsupported' | 'error'>('idle')
-  useEffect(() => {
-    if (state !== 'loading') return
-    let disposed = false
-    let objectUrl: string | undefined
-    void documentService.downloadEvidence(evidenceId).then(({ blob }) => {
-      if (disposed) return
-      const mime = blob.type.toLowerCase().split(';')[0]
-      // Never render uploaded HTML, SVG, script or unknown content in the app.
-      if (!['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(mime)) {
-        setState('unsupported')
-        return
-      }
-      objectUrl = URL.createObjectURL(blob)
-      setPreview({ url: objectUrl, mime })
-    }).catch(() => { if (!disposed) setState('error') })
-    return () => { disposed = true; if (objectUrl) URL.revokeObjectURL(objectUrl) }
-  }, [evidenceId, state])
-  if (preview) return preview.mime === 'application/pdf'
-    ? <iframe className="nx-signature-file-preview" src={preview.url} title={'Vista previa: ' + title} sandbox="" />
-    : <img className="nx-signature-file-preview" src={preview.url} alt={title} />
-  return <div>
-    {state === 'loading' ? <p role="status">Abriendo documento…</p> : state === 'unsupported' ? <p>Formato sin vista previa segura. Utiliza Descargar.</p> : state === 'error' ? <p role="alert">No se pudo abrir el documento.</p> : null}
-    {state !== 'loading' && state !== 'unsupported' ? <Button variant="secondary" onClick={() => setState('loading')}>Ver documento</Button> : null}
-  </div>
-}
 
 function Progress({ label, value, description }: { label: string; value: number | null; description: string }) {
   const valid = value !== null && Number.isFinite(value)
@@ -46,6 +19,19 @@ function Progress({ label, value, description }: { label: string; value: number 
     {valid ? <progress max={100} value={Math.max(0, Math.min(100, value!))} aria-label={label} /> : null}
     <small>{description}</small>
   </div>
+}
+
+export function SignatureProjectProgress({ summary, currency }: { summary?: ProjectFinancialSummary; currency: string }) {
+  const total = summary ? Number(summary.executionContractValue) : 0
+  const paid = summary ? Number(summary.executionContractPaid) : 0
+  const progress = summary && total > 0 && Number.isFinite(paid / total) ? paid / total * 100 : null
+  const cash = (v: string | null | undefined) => v == null ? '—' : formatMoney(v, currency)
+  return (
+      <div className="nx-signature-progress-row">
+        <Progress label="Avance financiero contractual" value={progress} description={summary ? cash(summary.executionContractPaid) + ' de ' + cash(summary.executionContractValue) : 'Información no disponible'} />
+        <Progress label="Avance físico de obra" value={summary?.progressPercent == null ? null : Number(summary.progressPercent)} description="Avance físico registrado, independiente de los pagos" />
+      </div>
+  )
 }
 
 export function SignatureProjectOverview({ project, summary, currency, managerName, locationText, onActivate }: {
@@ -66,9 +52,6 @@ export function SignatureProjectOverview({ project, summary, currency, managerNa
   const allocations = entries.flatMap(e => e.allocations.map((row, i) => ({ ...row, key: e.scheduleId + ':' + i, party: e.supplierLegalName }))).sort((a,b) => b.paymentDate.localeCompare(a.paymentDate))
   const files = (documents.data ?? []).filter(d => d.projectId === project.id && d.companyId === project.companyId && d.status === 'ACTIVE')
   const activeDoc = selected && files.find(d => d.id === selected.id)
-  const total = summary ? Number(summary.executionContractValue) : 0
-  const paid = summary ? Number(summary.executionContractPaid) : 0
-  const progress = summary && total > 0 && Number.isFinite(paid / total) ? paid / total * 100 : null
   const cash = (v: string | null | undefined) => v == null ? '—' : formatMoney(v, currency)
   async function download(doc: Document) {
     if (!doc.currentVersion || !canEvidence) return
@@ -83,10 +66,7 @@ export function SignatureProjectOverview({ project, summary, currency, managerNa
   }
   return <div className="nx-signature-dossier">
     <div className="nx-signature-dossier__main">
-      <div className="nx-signature-progress-row">
-        <Progress label="Avance financiero contractual" value={progress} description={summary ? cash(summary.executionContractPaid) + ' de ' + cash(summary.executionContractValue) : 'Información no disponible'} />
-        <Progress label="Avance físico de obra" value={summary?.progressPercent == null ? null : Number(summary.progressPercent)} description="Avance físico registrado, independiente de los pagos" />
-      </div>
+
       <div className="nx-signature-dossier__grid">
         {canPlan ? <section className="nx-signature-panel">
           <header><h2>Hitos del proyecto</h2><Link to="/proyectos/planeacion" onClick={onActivate}>Ver todos</Link></header>

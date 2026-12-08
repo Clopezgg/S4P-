@@ -1,3 +1,4 @@
+import { SignatureRecordWorkspace, SignatureFacts } from '../../components/SignatureRecordWorkspace'
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -50,6 +51,7 @@ function WBSManager({ projectId }: { projectId: string }) {
   const { activeCompany, activeCompanyId } = useActiveCompany()
   const [form, setForm] = useState(EMPTY_FORM)
   const [editing, setEditing] = useState<WBSNode | null>(null)
+  const [inspectId, setInspectId] = useState<string | null>(null)
   const [editForm, setEditForm] = useState<WBSInput>({})
 
   const wbsQuery = useQuery({ queryKey: ['wbs', projectId], queryFn: () => projectService.listWbs(projectId) })
@@ -85,6 +87,7 @@ function WBSManager({ projectId }: { projectId: string }) {
     [financialQuery.data],
   )
 
+  const inspected = nodes.find(row => row.id === inspectId && row.projectId === projectId)
   const beginEdit = (node: WBSNode) => {
     setEditing(node)
     setEditForm({
@@ -95,7 +98,7 @@ function WBSManager({ projectId }: { projectId: string }) {
   }
 
   const columns: TableColumn<WBSNode>[] = [
-    { key: 'name', header: 'WBS', render: (row) => <span style={{ paddingLeft: `${row.level * 20}px` }}>{row.level > 0 ? '↳ ' : ''}<strong>{row.code}</strong> · {row.name}</span> },
+    { key: 'name', header: 'WBS', render: (row) => <span style={{ paddingLeft: `${row.level * 20}px` }}>{row.level > 0 ? '↳ ' : ''}<strong>{row.code}</strong> · <button type="button" className="nx-signature-record-link" onClick={()=>setInspectId(row.id)}>{row.name}</button></span> },
     { key: 'manager', header: 'Responsable', render: (row) => row.manager ?? '—' },
     { key: 'dates', header: 'Plan', render: (row) => row.plannedStart || row.plannedFinish ? `${row.plannedStart ?? '—'} → ${row.plannedFinish ?? '—'}` : '—' },
     { key: 'status', header: 'Estado', render: (row) => <Badge>{statusLabel(row.status)}</Badge> },
@@ -149,10 +152,12 @@ function WBSManager({ projectId }: { projectId: string }) {
       {updateMutation.isError ? <p className="nx-field__error" role="alert">{(updateMutation.error as Error).message}</p> : null}
     </Card> : null}
 
+    <SignatureRecordWorkspace title="Expediente de la fase" onClose={()=>setInspectId(null)} selected={inspected ? <><h3>{inspected.name}</h3><Badge>{statusLabel(inspected.status)}</Badge><div className="nx-signature-balance">{Number(inspected.progressPercent).toFixed(1)} %</div><progress className="nx-signature-phase-progress" max={100} value={Math.max(0,Math.min(100,Number(inspected.progressPercent)))} aria-label="Avance físico de la fase" /><SignatureFacts items={[{label:'Código',value:inspected.code},{label:'Responsable',value:inspected.manager},{label:'Inicio previsto',value:inspected.plannedStart},{label:'Fin previsto',value:inspected.plannedFinish},{label:'Presupuesto',value:metric(financialByNode.get(inspected.id)?.authorized ?? null,activeCompany?.functionalCurrencyCode)},{label:'Comprometido',value:metric(financialByNode.get(inspected.id)?.committed ?? null,activeCompany?.functionalCurrencyCode)},{label:'Costo real',value:metric(financialByNode.get(inspected.id)?.actualCost ?? null,activeCompany?.functionalCurrencyCode)}]} /><Button variant="secondary" onClick={()=>beginEdit(inspected)}>Editar fase</Button></> : undefined}>
     <Card title="Estructura WBS">
       {nodes.length === 0 ? <EmptyState icon="project" title="Sin WBS todavía" description="Crea la estructura de trabajo antes de congelar el presupuesto de costos." /> : <Table columns={columns} rows={nodes} getRowKey={(row) => row.id} />}
       <p className="nx-field__hint">Comprometido, costo real y variación muestran “—” mientras los documentos fuente no tengan atribución WBS autoritativa; S4P no inventa una distribución.</p>
     </Card>
+    </SignatureRecordWorkspace>
   </>
 }
 

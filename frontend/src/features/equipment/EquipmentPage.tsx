@@ -1,3 +1,4 @@
+import { SignatureRecordWorkspace, SignatureFacts } from '../../components/SignatureRecordWorkspace'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import {
@@ -76,6 +77,7 @@ function EquipmentTab({ companyId }: { companyId: string }) {
   const queryClient = useQueryClient()
   const [modalOpen, setModalOpen] = useState(false)
   const [form, setForm] = useState({ equipmentType: '', name: '', plateNumber: '' })
+  const [inspectId, setInspectId] = useState<string | null>(null)
 
   const equipmentQuery = useEquipmentList(companyId)
 
@@ -95,7 +97,7 @@ function EquipmentTab({ companyId }: { companyId: string }) {
   })
 
   const columns: TableColumn<Equipment>[] = [
-    { key: 'name', header: 'Equipo', render: (row) => row.name },
+    { key: 'name', header: 'Equipo', render: (row) => <button type="button" className="nx-signature-record-link" onClick={() => setInspectId(row.id)}>{row.name}</button> },
     { key: 'equipmentType', header: 'Tipo', render: (row) => row.equipmentType },
     { key: 'plateNumber', header: 'Placa', render: (row) => row.plateNumber ?? '—' },
     { key: 'hourMeter', header: 'Horómetro', render: (row) => row.hourMeter },
@@ -106,12 +108,14 @@ function EquipmentTab({ companyId }: { companyId: string }) {
     },
   ]
 
+  const inspected = (equipmentQuery.data ?? []).find(row => row.id === inspectId && row.companyId === companyId)
   return (
     <Card>
       <div className="nx-page__header">
         <span />
         <Button onClick={() => setModalOpen(true)}>Nuevo equipo</Button>
       </div>
+      <SignatureRecordWorkspace title="Expediente del equipo" onClose={() => setInspectId(null)} selected={inspected ? <><h3>{inspected.name}</h3><Badge tone={EQUIPMENT_STATUS_TONE[inspected.status]}>{inspected.status}</Badge><SignatureFacts items={[{label:'Tipo',value:inspected.equipmentType},{label:'Placa',value:inspected.plateNumber},{label:'Número de serie',value:inspected.serialNumber},{label:'Operador',value:inspected.operator},{label:'Horómetro',value:inspected.hourMeter},{label:'Odómetro',value:inspected.odometer}]} /></> : undefined}>
       {equipmentQuery.isLoading ? (
         <LoadingState label="Cargando equipos…" />
       ) : equipmentQuery.isError ? (
@@ -119,6 +123,7 @@ function EquipmentTab({ companyId }: { companyId: string }) {
       ) : (
         <Table columns={columns} rows={equipmentQuery.data ?? []} getRowKey={(row) => row.id} emptyMessage="Aún no hay equipos registrados." />
       )}
+      </SignatureRecordWorkspace>
 
       <Modal open={modalOpen} title="Nuevo equipo" onClose={() => setModalOpen(false)}>
         <form

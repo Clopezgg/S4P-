@@ -1,3 +1,6 @@
+import { SignatureRecordWorkspace, SignatureFacts } from '../../components/SignatureRecordWorkspace'
+import { AuthorizedDocumentPreview } from '../../components/AuthorizedDocumentPreview'
+import { useAuth } from '../auth/auth-context'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import {
@@ -32,6 +35,9 @@ export function DocumentsPage() {
   const { activeCompanyId, isLoading: loadingCompanies } = useActiveCompany()
   const queryClient = useQueryClient()
   const [createModalOpen, setCreateModalOpen] = useState(false)
+  const [inspectId, setInspectId] = useState<string | null>(null)
+  const { user } = useAuth()
+  const canPreview = user?.permissions?.includes('document.evidence:read')
   const [selectedDocument, setSelectedDocument] = useState<Document | null>(null)
 
   const documentsQuery = useQuery({
@@ -41,7 +47,7 @@ export function DocumentsPage() {
   })
 
   const columns: TableColumn<Document>[] = [
-    { key: 'title', header: 'Documento', render: (row) => row.title },
+    { key: 'title', header: 'Documento', render: (row) => <button type="button" className="nx-signature-record-link" onClick={() => setInspectId(row.id)}>{row.title}</button> },
     { key: 'category', header: 'Categoría', render: (row) => row.category },
     {
       key: 'version',
@@ -71,6 +77,7 @@ export function DocumentsPage() {
     )
   }
 
+  const inspected = (documentsQuery.data ?? []).find(row => row.id === inspectId && row.companyId === activeCompanyId)
   return (
     <div>
       <header className="nx-page__header">
@@ -78,6 +85,7 @@ export function DocumentsPage() {
         <Button onClick={() => setCreateModalOpen(true)}>Nuevo documento</Button>
       </header>
 
+      <SignatureRecordWorkspace title="Documento seleccionado" onClose={() => setInspectId(null)} selected={inspected ? <><h3>{inspected.title}</h3><Badge tone={STATUS_TONE[inspected.status]}>{inspected.status}</Badge><SignatureFacts items={[{label:'Categoría',value:inspected.category},{label:'Ámbito',value:inspected.scope},{label:'Versión',value:inspected.currentVersion?.versionNumber},{label:'Descripción',value:inspected.description}]} />{canPreview && inspected.currentVersion ? <AuthorizedDocumentPreview key={inspected.currentVersion.evidenceId} evidenceId={inspected.currentVersion.evidenceId} title={inspected.title}/> : null}<Button variant="secondary" onClick={() => setSelectedDocument(inspected)}>Ver versiones y descargar</Button></> : undefined}>
       <Card>
         {documentsQuery.isLoading ? (
           <LoadingState label="Cargando documentos…" />
@@ -92,6 +100,7 @@ export function DocumentsPage() {
           />
         )}
       </Card>
+      </SignatureRecordWorkspace>
 
       <CreateDocumentModal
         open={createModalOpen}

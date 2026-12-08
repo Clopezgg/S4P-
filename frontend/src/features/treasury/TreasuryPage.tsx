@@ -1,3 +1,4 @@
+import { SignatureRecordWorkspace, SignatureFacts } from '../../components/SignatureRecordWorkspace'
 import { useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -83,6 +84,7 @@ export function TreasuryPage() {
   const { user } = useAuth()
   const [openModal, setOpenModal] = useState<ModalKind>(null)
   const [remittanceOffset, setRemittanceOffset] = useState(0)
+  const [inspectAccountId, setInspectAccountId] = useState<string | null>(null)
 
   const { companies, activeCompany, activeCompanyId, setActiveCompanyId, isLoading: companiesLoading, isError: companiesError, refetch: refetchCompanies } = useActiveCompany()
 
@@ -137,6 +139,7 @@ export function TreasuryPage() {
 
   const glAccounts = accountsQuery.data ?? []
   const treasuryAccounts = treasuryAccountsQuery.data ?? []
+  const inspectedAccount = treasuryAccounts.find(row => row.id === inspectAccountId && row.companyId === activeCompanyId)
   const remittances = remittancesQuery.data ?? []
   const assignedGlAccountIds = new Set(treasuryAccounts.map((account) => account.glAccountId))
   const availableTreasuryGlAccounts = glAccounts.filter(
@@ -150,7 +153,7 @@ export function TreasuryPage() {
   )
 
   const columns: TableColumn<TreasuryAccount>[] = [
-    { key: 'name', header: 'Cuenta', render: (row) => row.name },
+    { key: 'name', header: 'Cuenta', render: (row) => <button type="button" className="nx-signature-record-link" onClick={() => setInspectAccountId(row.id)}>{row.name}</button> },
     { key: 'kind', header: 'Tipo', render: (row) => TREASURY_KIND_LABELS[row.kind] ?? row.kind },
     { key: 'currency', header: 'Moneda', render: (row) => row.currencyCode },
     {
@@ -272,6 +275,7 @@ export function TreasuryPage() {
         </div>
       </Card>
 
+      <SignatureRecordWorkspace title="Expediente de la cuenta" onClose={() => setInspectAccountId(null)} selected={inspectedAccount ? <><h3>{inspectedAccount.name}</h3><div className="nx-signature-balance">{formatMoney(inspectedAccount.balance, inspectedAccount.currencyCode)}</div><SignatureFacts items={[{label:'Institución',value:inspectedAccount.institution},{label:'Tipo',value:TREASURY_KIND_LABELS[inspectedAccount.kind] ?? inspectedAccount.kind},{label:'Moneda',value:inspectedAccount.currencyCode},{label:'Referencia',value:inspectedAccount.accountReference ? '••••'+inspectedAccount.accountReference.slice(-4) : null},{label:'Estado',value:inspectedAccount.status},{label:'Cuenta contable',value:glAccounts.find(row=>row.id===inspectedAccount.glAccountId)?.name}]} /></> : undefined}>
       <Card title="Cuentas de Tesorería">
         {canCreateTreasuryAccount ? (
           <div className="nx-treasury__actions">
@@ -294,6 +298,7 @@ export function TreasuryPage() {
           />
         )}
       </Card>
+      </SignatureRecordWorkspace>
 
       <Card title="Remesas">
         {remittancesQuery.isLoading ? (
