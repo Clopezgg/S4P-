@@ -115,6 +115,7 @@ export const navGroups: NavGroup[] = [
       { path: '/control/reportes', label: 'Reportes', icon: 'file', requiredAny: read('reports.general_ledger:read', 'reports.balance_sheet:read', 'reports.income_statement:read', 'reports.cash_flow:read', 'reports.trial_balance:read', 'reports.budget_vs_actual:read') },
       { path: '/control/auditoria', label: 'Auditoría', icon: 'search', requiredAny: read('audit.log:read') },
       { path: '/control/configuracion', label: 'Configuración', icon: 'settings', requiredAny: read('core.company:read', 'core.user:read') },
+      { path: '/control/intelligence', label: 'S4P Intelligence', icon: 'chart', requiredAny: read('intelligence.insight:read') },
     ],
   },
 ]
