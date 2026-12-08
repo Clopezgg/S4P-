@@ -139,6 +139,9 @@ const IMPLEMENTED_ROUTES: Record<string, LazyRoute> = {
     const { EquipmentPage } = await import('../features/equipment/EquipmentPage')
     return { Component: () => <EquipmentPage defaultTab="mantenimiento" /> }
   },
+  '/recursos/vehiculos': async () => ({
+    Component: (await import('../features/equipment/VehiclesPage')).VehiclesPage,
+  }),
   '/control/documentos': async () => ({
     Component: (await import('../features/documents/DocumentsPage')).DocumentsPage,
   }),
