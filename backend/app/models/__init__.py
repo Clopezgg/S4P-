@@ -47,6 +47,7 @@ from app.models.permission import (
     UserProjectAccess,
 )
 from app.models.personal_task import PersonalTask
+from app.models.module_configuration import ModuleConfiguration
 from app.models.planning import Milestone, Task
 from app.models.procurement import (
     GoodsReceipt,
@@ -151,6 +152,7 @@ __all__ = [
     "MaintenanceOrder",
     "MaintenancePlan",
     "Milestone",
+    "ModuleConfiguration",
     "NonConformance",
     "Notification",
     "ObligationPlan",
