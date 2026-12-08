@@ -154,6 +154,9 @@ const IMPLEMENTED_ROUTES: Record<string, LazyRoute> = {
   '/control/configuracion': async () => ({
     Component: (await import('../features/settings/CompanySettingsWorkspace')).CompanySettingsWorkspace,
   }),
+  '/control/intelligence': async () => ({
+    Component: (await import('../features/intelligence/IntelligencePage')).IntelligencePage,
+  }),
   '/control/reportes': async () => ({
     Component: (await import('../features/reports/ReportsPage')).ReportsPage,
   }),
