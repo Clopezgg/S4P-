@@ -1,7 +1,7 @@
 import re
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.api.deps import get_db
@@ -9,6 +9,7 @@ from app.api.deps_correlation import get_correlation_id
 from app.models.module_configuration import ModuleConfiguration
 from app.schemas.module_configuration import ModuleConfigurationResponse, ModuleConfigurationUpdate
 from app.services import audit_service
+from app.services.root_security_service import assert_root_authorized
 from app.services.permission_service import assert_company_access, require_permission
 
 router = APIRouter(prefix="/system/modules", tags=["system"])
@@ -40,11 +41,13 @@ def list_modules(
 def set_module(
     module_key: str,
     payload: ModuleConfigurationUpdate,
+    request: Request,
     company_id: uuid.UUID = Query(alias="companyId"),
     db: Session = Depends(get_db),
     user=Depends(require_permission("sys.module", "manage")),
     correlation_id: str = Depends(get_correlation_id),
 ):
+    assert_root_authorized(db, request=request, user=user)
     assert_company_access(
         db,
         user_id=user.id,

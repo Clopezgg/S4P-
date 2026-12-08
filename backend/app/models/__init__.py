@@ -72,6 +72,7 @@ from app.models.real_estate import RealEstateProperty
 from app.models.resource_posting import ResourcePostingConfig
 from app.models.rfi import RequestForInformation
 from app.models.role import Role
+from app.models.root_security import RootSecurityEvent
 from app.models.safety import SafetyIncident, SafetyObservation
 from app.models.session import Session
 from app.models.site_report import DailySiteReport, DailySiteReportPhoto
@@ -184,6 +185,7 @@ __all__ = [
     "ResourcePostingConfig",
     "RfqSupplier",
     "Role",
+    "RootSecurityEvent",
     "SafetyIncident",
     "SafetyObservation",
     "SalesContract",

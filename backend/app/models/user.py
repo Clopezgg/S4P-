@@ -23,6 +23,11 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # que funcione igual con 1 o N réplicas de Container Apps.
     failed_login_attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    root_pin_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    root_pin_failed_attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    root_pin_locked_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     user_roles: Mapped[list["UserRole"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
