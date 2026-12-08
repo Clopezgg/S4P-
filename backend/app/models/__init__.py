@@ -95,6 +95,7 @@ from app.models.user_preference import UserPreference
 from app.models.user_role import UserRole
 from app.models.voucher_issuance import VoucherIssuance
 from app.models.voucher_verification import VoucherVerification
+from app.models.vehicle import VehicleProfile
 from app.models.warehouse import Warehouse
 from app.models.wbs import WBSNode
 from app.models.workforce import Crew, CrewMember, TimeEntry, Worker
@@ -212,6 +213,7 @@ __all__ = [
     "UserPreference",
     "VoucherIssuance",
     "VoucherVerification",
+    "VehicleProfile",
     "Warehouse",
     "WBSNode",
     "Worker",
