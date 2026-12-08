@@ -20,6 +20,7 @@ export interface DashboardSummary {
   receivablesOutstanding: string
   cashFlow: CashFlowPoint[]
   expensesByScope: ScopeAmount[]
+  expensesByDestination?: { projectId: string | null; label: string; amount: string }[]
   currency: string
   fiscalPeriodLabel: string | null
   fiscalPeriodStatus: string | null

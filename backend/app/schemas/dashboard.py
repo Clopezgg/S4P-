@@ -1,3 +1,4 @@
+import uuid
 from datetime import date
 from decimal import Decimal
 
@@ -17,6 +18,12 @@ class ScopeAmountResponse(CamelModel):
     amount: Decimal
 
 
+class DestinationAmountResponse(CamelModel):
+    project_id: uuid.UUID | None = None
+    label: str
+    amount: Decimal
+
+
 class DashboardSummaryResponse(CamelModel):
     treasury_balance: Decimal
     period_income: Decimal
@@ -28,6 +35,7 @@ class DashboardSummaryResponse(CamelModel):
     receivables_outstanding: Decimal = Decimal("0")
     cash_flow: list[CashFlowPointResponse] = Field(default_factory=list)
     expenses_by_scope: list[ScopeAmountResponse] = Field(default_factory=list)
+    expenses_by_destination: list[DestinationAmountResponse] = Field(default_factory=list)
     currency: str
     fiscal_period_label: str | None = None
     fiscal_period_status: str | None = None

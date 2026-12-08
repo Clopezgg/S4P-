@@ -319,3 +319,16 @@
 .s4p-executive :focus-visible { outline:2px solid var(--nx-color-accent, #1769d2); outline-offset:2px; }
 @media(max-width:1000px) { .s4p-executive__grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media(max-width:600px) { .s4p-executive__grid { grid-template-columns:minmax(0,1fr); } .s4p-executive { padding:12px; } }
+
+/* Consolidado SIGNATURE: semantic amounts retain explicit signs and labels. */
+.nx-kpi-tile--expense { background: #fbe4e5; color: #b42335; }
+.nx-home .nx-home-amount--out { color: var(--nx-color-negative, #b42335); font-weight: 750; }
+.nx-home .nx-home-amount--in { color: var(--nx-color-positive, #087650); font-weight: 750; }
+.nx-home__destination-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.nx-home__destination-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; border-bottom: 1px solid var(--nx-color-border); padding: 10px 0; }
+.nx-home__destination-row a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.nx-home__destination-total { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; padding: 12px 0 0; }
+.nx-home__bank-totals { display: grid; gap: 6px; padding: 0 0 12px; }
+.nx-home__bank-totals > div { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.nx-home-commitments__row .nx-home-due--urgent { color: var(--nx-color-negative, #b42335); font-weight: 700; }
+.nx-home-commitments__row .nx-home-due--soon { color: var(--nx-color-warning, #a15b00); font-weight: 700; }

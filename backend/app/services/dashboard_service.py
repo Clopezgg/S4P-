@@ -24,6 +24,7 @@ from app.schemas.dashboard import (
     CashFlowPointResponse,
     DashboardSummaryResponse,
     ScopeAmountResponse,
+    DestinationAmountResponse,
 )
 from app.services import fiscal_service, permission_service
 
@@ -127,6 +128,7 @@ def get_summary(
     period_expense = Decimal("0")
     cash_flow: list[CashFlowPointResponse] = []
     expenses_by_scope: list[ScopeAmountResponse] = []
+    expenses_by_destination: list[DestinationAmountResponse] = []
     overdue_payables = 0
     overdue_payables_amount = Decimal("0")
     receivables_outstanding = Decimal("0")
@@ -196,9 +198,11 @@ def get_summary(
             AccountingDocument.effective_date, func.date(AccountingDocument.posted_at)
         )
 
+        destination_id = func.coalesce(JournalLine.project_id, AccountingDocument.project_id)
         period_stmt = (
             select(
                 AccountingDocument.scope,
+                destination_id,
                 Account.account_type,
                 func.coalesce(func.sum(movement_amount), 0).label("amount"),
             )
@@ -214,7 +218,7 @@ def get_summary(
                 econ_date <= metric_end,
                 Account.account_type.in_(("REVENUE", "EXPENSE")),
             )
-            .group_by(AccountingDocument.scope, Account.account_type)
+            .group_by(AccountingDocument.scope, destination_id, Account.account_type)
         )
         period_stmt = _apply_company_scope(
             period_stmt, AccountingDocument.company_id, accounting_company_ids
@@ -226,17 +230,55 @@ def get_summary(
             line_column=JournalLine.project_id,
         )
         scope_totals: dict[str, Decimal] = defaultdict(lambda: Decimal("0"))
-        for scope, account_type, raw_amount in db.execute(period_stmt):
+        destination_totals: dict[tuple[str, uuid.UUID | None], Decimal] = defaultdict(Decimal)
+        for scope, project_id, account_type, raw_amount in db.execute(period_stmt):
             amount = Decimal(raw_amount)
             if account_type == "REVENUE":
                 period_income += amount
             else:
                 period_expense += amount
                 scope_totals[scope] += amount
+                destination_totals[(scope, project_id)] += amount
         expenses_by_scope = [
             ScopeAmountResponse(scope=scope, amount=scope_totals.get(scope, Decimal("0")))
             for scope in ("CENTRAL", "GENERAL", "PROJECT")
             if scope_totals.get(scope, 0) != 0
+        ]
+
+        # Names and links require independent project-read permission. Preserve
+        # the financial total even when the user's project metadata is restricted.
+        names: dict[uuid.UUID, str] = {}
+        if permission_service.user_has_permission(
+            db, user_id=user_id, resource="project", action="read"
+        ):
+            names_stmt = select(Project.id, Project.name).where(Project.company_id == company_id)
+            names_stmt = _apply_company_scope(names_stmt, Project.company_id, project_company_ids)
+            if project_ids is not None:
+                names_stmt = names_stmt.where(Project.id.in_(project_ids))
+            names = dict(db.execute(names_stmt).all())
+        grouped: dict[tuple[str, uuid.UUID | None], Decimal] = defaultdict(Decimal)
+        for (scope, project_id), amount in destination_totals.items():
+            if project_id is not None:
+                key = ("PROJECT", project_id) if project_id in names else ("RESTRICTED", None)
+            else:
+                key = (scope, None)
+            grouped[key] += amount
+        labels = {
+            "CENTRAL": "Central sin proyecto",
+            "GENERAL": "Gastos generales sin proyecto",
+            "PROJECT": "Sin destino asignado",
+            "RESTRICTED": "Proyectos con detalle restringido",
+        }
+        expenses_by_destination = [
+            DestinationAmountResponse(
+                project_id=project_id,
+                label=names[project_id] if project_id is not None else labels.get(scope, scope),
+                amount=amount,
+            )
+            for (scope, project_id), amount in sorted(
+                grouped.items(), key=lambda item: (-abs(item[1]), str(item[0]))
+            )
+            if amount != 0
         ]
 
         year_expr = extract("year", econ_date)
@@ -375,6 +417,7 @@ def get_summary(
         receivables_outstanding=receivables_outstanding,
         cash_flow=cash_flow,
         expenses_by_scope=expenses_by_scope,
+        expenses_by_destination=expenses_by_destination,
         fiscal_period_label=period_label,
         fiscal_period_status=fiscal_period.status if fiscal_period else None,
         fiscal_period_start=fiscal_period.start_date if fiscal_period else None,

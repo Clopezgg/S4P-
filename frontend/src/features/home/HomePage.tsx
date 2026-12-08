@@ -12,6 +12,7 @@ import { MiTrabajoHoy } from './MiTrabajoHoy'
 import { HomeForecastCard } from './HomeForecastCard'
 import { HomeBankAccountsCard } from './HomeBankAccountsCard'
 import { ExecutiveModuleDirectory } from './ExecutiveModuleDirectory'
+import { HomeExpenseDestinations } from './HomeExpenseDestinations'
 import { HomeCommitmentsCard } from './HomeCommitmentsCard'
 import { Button, Card, EmptyState, ErrorState, Icon, LoadingState, StatCard } from '../../design-system'
 import { ProjectWorkHome } from './ProjectWorkHome'
@@ -106,11 +107,8 @@ export function HomePage() {
 
             <div className="nx-signature-home-workspace">
               <div className="nx-signature-home-primary">
+            <HomeExpenseDestinations summary={companySummaryQuery.data} />
             <MiTrabajoHoy summary={companySummaryQuery.data} />
-            <Card title="Compromisos y pendientes">
-              <p>Consulta facturas, cuotas de contratos, saldos y próximos vencimientos en un solo lugar.</p>
-              <Link to="/inicio/compromisos">Ver próximos pagos y vencimientos</Link>
-            </Card>
 
             <HomeCommitmentsCard companyId={activeCompanyId} />
               </div>
