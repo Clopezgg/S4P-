@@ -59,6 +59,7 @@ from app.api.routes import (
     treasury,
     treasury_advanced,
     voucher_verification,
+    vehicles,
     work_needs,
     workforce,
 )
@@ -203,6 +204,7 @@ def create_app() -> FastAPI:
     app.include_router(reports.router, prefix="/api")
     app.include_router(search.router, prefix="/api")
     app.include_router(voucher_verification.router, prefix="/api")
+    app.include_router(vehicles.router, prefix="/api")
 
     if settings.frontend_dist_dir:
         from app.api.frontend import register_frontend
