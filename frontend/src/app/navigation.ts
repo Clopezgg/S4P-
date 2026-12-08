@@ -103,6 +103,7 @@ export const navGroups: NavGroup[] = [
       { path: '/recursos/equipos', label: 'Equipos', icon: 'equipment', requiredAny: read('equipment.equipment:read') },
       { path: '/recursos/combustible', label: 'Combustible', icon: 'fuel', requiredAny: read('equipment.fuel_log:read') },
       { path: '/recursos/mantenimiento', label: 'Mantenimiento', icon: 'tool', requiredAny: read('equipment.maintenance_order:read') },
+      { path: '/recursos/vehiculos', label: 'Vehículos', icon: 'equipment', requiredAny: read('equipment.equipment:read') },
     ],
   },
   {
