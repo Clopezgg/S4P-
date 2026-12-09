@@ -1,6 +1,6 @@
 import re
 import uuid
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
 from sqlalchemy import func, or_, select
@@ -8,10 +8,12 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user_id, get_db
 from app.api.deps_correlation import get_correlation_id
-from app.domain.errors import InvalidFinancialReferenceError, VoucherNotOutflowError
+from app.domain.errors import InvalidFinancialReferenceError, NotAuthorizedError, VoucherNotOutflowError
 from app.models.accounting import AccountingDocument, JournalLine
+from app.models.audit import AuditLog
 from app.models.company import Company
 from app.models.crm import Customer
+from app.models.document import Document
 from app.models.evidence import Evidence
 from app.models.supplier import Supplier
 from app.models.treasury import (
@@ -40,12 +42,15 @@ from app.schemas.treasury import (
     ReconciliationMatchRequest,
     RemittanceCreateRequest,
     RemittanceEditRequest,
+    RemittanceOverviewResponse,
     RemittanceResponse,
+    RemittanceStatusTotal,
     TreasuryAccountCreateRequest,
     TreasuryAccountResponse,
     TreasuryDirectionResponse,
     TreasuryTransferCreateRequest,
     TreasuryTransferResponse,
+    UndatedRemittanceReceipt,
     VoucherCandidateResponse,
 )
 from app.services import (
@@ -60,6 +65,7 @@ from app.services.permission_service import (
     assert_company_access,
     assert_project_access,
     require_permission,
+    user_has_permission,
 )
 
 router = APIRouter(prefix="/treasury", tags=["treasury"])
@@ -190,6 +196,69 @@ def list_remittances(
     return [RemittanceResponse.model_validate(row, from_attributes=True).model_copy(
         update={"accounting_status": statuses.get(row.accounting_document_id)}
     ) for row in rows]
+
+
+@router.get("/remittances/overview", response_model=RemittanceOverviewResponse)
+def remittance_overview(
+    company_id: uuid.UUID = Query(alias="companyId"),
+    db: Session = Depends(get_db),
+    user=Depends(require_permission("treasury.remittance", "read")),
+) -> RemittanceOverviewResponse:
+    """All-history documentary totals, not income recognition or bank balance."""
+    assert_company_access(
+        db, user_id=user.id, resource="treasury.remittance", action="read", company_id=company_id
+    )
+    query = select(
+        Remittance.currency_code, AccountingDocument.status, func.count(Remittance.id),
+        func.sum(Remittance.original_amount),
+    ).join(
+        AccountingDocument, AccountingDocument.id == Remittance.accounting_document_id
+    ).where(
+        Remittance.company_id == company_id, AccountingDocument.company_id == company_id
+    )
+    allowed = accessible_project_ids(db, user_id=user.id, resource="project", action="read")
+    if allowed is not None:
+        query = query.where(or_(
+            Remittance.attributed_project_id.is_(None), Remittance.attributed_project_id.in_(allowed)
+        ))
+    totals = [
+        RemittanceStatusTotal(currency_code=currency, accounting_status=state, count=count, amount=amount)
+        for currency, state, count, amount in db.execute(query.group_by(
+            Remittance.currency_code, AccountingDocument.status
+        )).all()
+    ]
+    undated = []
+    if user_has_permission(db, user_id=user.id, resource="document.document", action="read"):
+        try:
+            assert_company_access(
+                db, user_id=user.id, resource="document.document", action="read", company_id=company_id
+            )
+        except NotAuthorizedError:
+            pass
+        else:
+            records = db.execute(select(Document, AuditLog).join(
+                AuditLog, AuditLog.entity_id == Document.id
+            ).where(
+                Document.company_id == company_id, Document.project_id.is_(None),
+                Document.status == "ACTIVE", AuditLog.company_id == company_id,
+                AuditLog.entity_type == "document", AuditLog.action == "IMPORT_HISTORICAL",
+            ).order_by(AuditLog.created_at.desc(), AuditLog.id.desc())).all()
+            seen = set()
+            for document, event in records:
+                details = event.after or {}
+                if document.id in seen or details.get("dateConfirmed") is not False:
+                    continue
+                try:
+                    amount = Decimal(str(details["amountHNL"]))
+                except (KeyError, InvalidOperation):
+                    continue
+                if not amount.is_finite() or amount <= 0:
+                    continue
+                seen.add(document.id)
+                undated.append(UndatedRemittanceReceipt(
+                    document_id=document.id, title=document.title, amount=amount
+                ))
+    return RemittanceOverviewResponse(totals=totals, undated_receipts=undated)
 
 
 @router.patch("/remittances/{remittance_id}", response_model=RemittanceResponse)
