@@ -31,8 +31,24 @@ def recovery_database():
         with engine.begin() as connection:
             config.attributes["connection"] = connection
             command.upgrade(config, maintenance.PARENT)
+        # The historical schema predates ROOT PIN and MFA columns. Seed a real
+        # legacy identity with SQL, then use the normal catalog/RBAC bootstrap.
+        from app.security.passwords import hash_password
+        settings = get_settings()
+        user_id = uuid.uuid4()
+        with engine.begin() as connection:
+            connection.execute(text(
+                "INSERT INTO users(id,email,full_name,password_hash,is_active,failed_login_attempts) "
+                "VALUES (:id,:email,'Recovery QA',:password,true,0)"
+            ), {"id": user_id, "email": settings.bootstrap_admin_email,
+                "password": hash_password(settings.bootstrap_admin_password)})
         with Session(engine) as session:
             bootstrap_admin_if_needed(session)
+            session.execute(text(
+                "INSERT INTO user_roles(id,user_id,role_id) "
+                "SELECT :id,:user_id,id FROM roles WHERE name='Administrator'"
+            ), {"id": uuid.uuid4(), "user_id": user_id})
+            session.commit()
         yield engine
     finally:
         engine.dispose()
