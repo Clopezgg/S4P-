@@ -48,7 +48,21 @@ class RemittanceCreateRequest(CamelModel):
     notes: str | None = None
 
 
+class RemittanceEditRequest(CamelModel):
+    sender: str = Field(min_length=1, max_length=255)
+    provider: str | None = Field(default=None, max_length=255)
+    channel: str | None = Field(default=None, max_length=64)
+    reference: str | None = Field(default=None, max_length=128)
+    notes: str | None = Field(default=None, max_length=1000)
+    original_amount: Decimal | None = Field(default=None, gt=0, max_digits=18, decimal_places=2)
+    remittance_date: date | None = None
+    treasury_account_id: uuid.UUID | None = None
+    reason: str = Field(min_length=5, max_length=500)
+
+
 class RemittanceResponse(CamelModel):
+    accounting_status: str | None = None
+    notes: str | None = None
     attributed_project_id: uuid.UUID | None = None
     id: uuid.UUID
     company_id: uuid.UUID

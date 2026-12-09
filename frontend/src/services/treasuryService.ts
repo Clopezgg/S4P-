@@ -203,6 +203,10 @@ export const treasuryService = {
     (await apiFetch<RemittanceWire[]>(
       `/treasury/remittances?companyId=${encodeURIComponent(companyId)}&offset=${offset}&limit=${limit}`,
     )).map(normalizeRemittance),
+  editRemittance: async (id: string, payload: {
+    sender: string; provider: string | null; channel: string | null; reference: string | null;
+    notes: string | null; reason: string; originalAmount?: string; remittanceDate?: string; treasuryAccountId?: string
+  }) => normalizeRemittance(await apiFetch<RemittanceWire>(`/treasury/remittances/${id}`, { method: 'PATCH', body: JSON.stringify(payload) })),
   createRemittance: (payload: CreateRemittancePayload, idempotencyKey: string) =>
     apiFetch<Remittance>('/treasury/remittances', {
       method: 'POST',
