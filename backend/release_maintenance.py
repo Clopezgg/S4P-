@@ -34,6 +34,12 @@ from alembic import command
 
 PARENT = "32c92271c634"
 TARGET = "9083ca4ebf44"
+# The legacy release gate above is retained solely for its already-certified
+# reversible migration.  The personal agenda migration is an independent,
+# additive release and deliberately has its own gate below: it must never be
+# approved by changing the legacy target value.
+CURRENT_PARENT = "74dd297eac13"
+CURRENT_TARGET = "ab19f02c6d71"
 PREVIOUS_APPLICATION = "62426b786c2deb4921d17597001a0879d8e2bb60"
 REPORT = {"status": "running", "stage": "initializing"}
 REPORT_LOCK = threading.Lock()
@@ -130,6 +136,48 @@ def integrity(connection):
     }
 
 
+def current_task_revision(connection):
+    """Validate the additive agenda schema without accepting an Alembic stamp.
+
+    This intentionally checks the real table, indexes, RLS switch and all
+    policies after upgrading.  It is used both on the isolated restore and
+    inside the source transaction, so a revision row alone is never evidence
+    that the migration actually ran.
+    """
+    values = connection.execute(text("SELECT version_num FROM alembic_version")).scalars().all()
+    if len(values) != 1 or values[0] not in {CURRENT_PARENT, CURRENT_TARGET}:
+        raise RuntimeError("UnexpectedCurrentRevision")
+    exists = bool(connection.scalar(text("SELECT to_regclass('public.personal_tasks') IS NOT NULL")))
+    if values[0] == CURRENT_PARENT:
+        if exists:
+            raise RuntimeError("RevisionAndPersonalTasksSchemaDisagree")
+        return CURRENT_PARENT
+    if not exists:
+        raise RuntimeError("PersonalTasksMissing")
+    indexes = set(connection.execute(text("""
+        SELECT indexname FROM pg_indexes
+        WHERE schemaname='public' AND tablename='personal_tasks'
+    """)).scalars())
+    if not {"ix_personal_tasks_owner_user_id", "ix_personal_tasks_company_id"} <= indexes:
+        raise RuntimeError("PersonalTasksIndexesMissing")
+    if not connection.scalar(text("""
+        SELECT relrowsecurity FROM pg_class WHERE oid='public.personal_tasks'::regclass
+    """)):
+        raise RuntimeError("PersonalTasksRLSDisabled")
+    policies = set(connection.execute(text("""
+        SELECT policyname FROM pg_policies
+        WHERE schemaname='public' AND tablename='personal_tasks'
+    """)).scalars())
+    if policies != {"private_task_read", "private_task_insert", "private_task_update"}:
+        raise RuntimeError("PersonalTasksPoliciesMismatch")
+    constraints = set(connection.execute(text("""
+        SELECT conname FROM pg_constraint WHERE conrelid='public.personal_tasks'::regclass
+    """)).scalars())
+    if not {"ck_personal_tasks_scope", "ck_personal_tasks_priority", "ck_personal_tasks_status"} <= constraints:
+        raise RuntimeError("PersonalTasksConstraintsMissing")
+    return CURRENT_TARGET
+
+
 def business_tables(connection):
     return connection.execute(text(
         "SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename <> 'alembic_version' ORDER BY tablename"
@@ -214,6 +262,54 @@ def rehearse_current_upgrade(engine):
             integrity(connection)
             transaction.rollback()
     return head
+
+
+def rehearse_personal_tasks_upgrade(engine):
+    """Rehearse 74dd -> ab19 entirely inside a rolled-back transaction."""
+    with engine.connect() as connection:
+        with connection.begin() as transaction:
+            if current_task_revision(connection) != CURRENT_PARENT:
+                raise RuntimeError("UnexpectedCurrentMigrationSource")
+            names = business_tables(connection)
+            before = fingerprint(connection, names=names)
+            command.upgrade(migration_config(connection), CURRENT_TARGET)
+            if current_task_revision(connection) != CURRENT_TARGET:
+                raise RuntimeError("PersonalTasksMigrationVerificationFailed")
+            if fingerprint(connection, names=names) != before:
+                raise RuntimeError("PersonalTasksMigrationChangedRows")
+            integrity(connection)
+            transaction.rollback()
+    return CURRENT_TARGET
+
+
+def source_identity(address):
+    """Return only non-secret, comparison-safe source identity fields."""
+    if not address.host or not address.database:
+        raise RuntimeError("ProductionDatabaseIdentityMissing")
+    return hashlib.sha256(address.host.encode()).hexdigest(), address.database
+
+
+def change_current_source(engine, *, expected_host_digest, expected_database):
+    """Atomically apply the additive agenda migration after rehearsal."""
+    with engine.connect().execution_options(isolation_level="SERIALIZABLE") as connection:
+        with connection.begin():
+            connection.execute(text("SET LOCAL lock_timeout='5s'"))
+            connection.execute(text("SET LOCAL statement_timeout='30s'"))
+            connection.execute(text("SELECT pg_advisory_xact_lock(73470014)"))
+            actual_host_digest, actual_database = source_identity(connection.engine.url)
+            if actual_host_digest != expected_host_digest or actual_database != expected_database:
+                raise RuntimeError("ProductionDatabaseIdentityChanged")
+            if current_task_revision(connection) != CURRENT_PARENT:
+                raise RuntimeError("ProductionCurrentRevisionChanged")
+            integrity(connection)
+            before = fingerprint(connection)
+            command.upgrade(migration_config(connection), CURRENT_TARGET)
+            if current_task_revision(connection) != CURRENT_TARGET:
+                raise RuntimeError("ProductionCurrentMigrationVerificationFailed")
+            if fingerprint(connection) != before:
+                raise RuntimeError("ProductionCurrentMigrationChangedRows")
+            integrity(connection)
+    return CURRENT_TARGET
 
 
 def change_source(engine, operation, rehearsal_passed):
@@ -423,7 +519,8 @@ def verify_backup(operation, *, source=None, source_revision=None):
             publish(stage="checking_restored_integrity")
             with local.connect() as connection:
                 connection.execute(text("SET TRANSACTION READ ONLY"))
-                restored_revision = revision(connection)
+                restored_revision = (current_task_revision(connection)
+                                     if operation == "current-migrate" else revision(connection))
                 checks = integrity(connection)
             if source_revision is not None and restored_revision != source_revision and not (
                 restored_revision == PARENT and source_revision == TARGET
@@ -431,6 +528,11 @@ def verify_backup(operation, *, source=None, source_revision=None):
                 raise RuntimeError("BackupRevisionMismatch")
             publish(stage="rehearsing_schema", restoreVerified=True,
                     restoredRevision=restored_revision, **checks)
+            if operation == "current-migrate":
+                head = rehearse_personal_tasks_upgrade(local)
+                publish(stage="current_upgrade_rehearsed", currentUpgradeVerified=True,
+                        currentUpgradeRevision=head, rowIntegrityVerified=True)
+                return
             schema_roundtrip(local)
             if operation in {"offsite", "offsite-copy"}:
                 publish(stage="rehearsing_current_upgrade")
@@ -542,6 +644,49 @@ def recover():
         return
     if operation in {"offsite", "offsite-copy"}:
         verify_backup(operation)
+        return
+    if operation in {"current-preflight", "current-migrate"}:
+        approved_sha = os.environ.get("S4P_APPROVED_MAIN_SHA", "")
+        if operation == "current-migrate" and (
+            len(approved_sha) != 40
+            or approved_sha != os.environ.get("RENDER_GIT_COMMIT")
+            or os.environ.get("S4P_APPROVE_SCHEMA_CHANGE") != CURRENT_TARGET
+        ):
+            raise RuntimeError("ExplicitCurrentRevisionAndSHAAcceptanceRequired")
+        from app.core.config import get_settings
+
+        source_url = get_settings().database_url
+        source_address = make_url(source_url)
+        host_digest, database = source_identity(source_address)
+        publish(stage="querying_current_production", sourceHostSha256=host_digest,
+                sourceDatabase=database)
+        source = create_engine(source_url, pool_pre_ping=True, connect_args={"sslmode": "require"})
+        try:
+            with source.connect() as connection:
+                connection.execute(text("SET TRANSACTION READ ONLY"))
+                source_revision = current_task_revision(connection)
+                checks = integrity(connection)
+            publish(stage="current_production_verified", sourceRevision=source_revision,
+                    **checks)
+            if operation == "current-preflight":
+                publish(status="success", stage="complete", operation=operation)
+                return
+            if source_revision != CURRENT_PARENT:
+                raise RuntimeError("CurrentMigrationSourceRevisionChanged")
+            if (os.environ.get("S4P_EXPECTED_PRODUCTION_HOST_SHA256") != host_digest
+                    or os.environ.get("S4P_EXPECTED_PRODUCTION_DATABASE") != database):
+                raise RuntimeError("ExplicitProductionIdentityAcceptanceRequired")
+            verify_backup(operation, source=source, source_revision=source_revision)
+            destination = change_current_source(
+                source,
+                expected_host_digest=host_digest,
+                expected_database=database,
+            )
+            publish(status="success", stage="complete", operation=operation,
+                    sourceRevision=destination, sourceRowsPreserved=True,
+                    personalTasksSchemaVerified=True)
+        finally:
+            source.dispose()
         return
     if operation not in {"preflight", "migrate", "rollback", "smoke"}:
         raise RuntimeError("UnsupportedOperation")
