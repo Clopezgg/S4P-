@@ -251,7 +251,7 @@ test('logout aborts pending real dashboard reads before leaving S4P', async ({ p
   await selector.selectOption(company.id)
   await expect(selector).toHaveValue(company.id)
   await assertMountedDashboard(page, company)
-  await expect(page.getByText('Cuentas bancarias · saldos en libros', { exact: true })).toBeVisible()
+  await expect(page.getByText('Cuentas operativas · saldos en libros', { exact: true })).toBeVisible()
   await expect(page.getByRole('tab', { name: 'Realizado', exact: true })).toBeVisible()
 
   // Retain responses from the REAL backend; only their delivery is delayed.
