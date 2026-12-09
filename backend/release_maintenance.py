@@ -302,11 +302,15 @@ def change_current_source(engine, *, expected_host_digest, expected_database):
             if current_task_revision(connection) != CURRENT_PARENT:
                 raise RuntimeError("ProductionCurrentRevisionChanged")
             integrity(connection)
-            before = fingerprint(connection)
+            names = business_tables(connection)
+            for name in names:
+                quoted = connection.dialect.identifier_preparer.quote_identifier(name)
+                connection.execute(text(f"LOCK TABLE public.{quoted} IN SHARE ROW EXCLUSIVE MODE"))
+            before = fingerprint(connection, names=names)
             command.upgrade(migration_config(connection), CURRENT_TARGET)
             if current_task_revision(connection) != CURRENT_TARGET:
                 raise RuntimeError("ProductionCurrentMigrationVerificationFailed")
-            if fingerprint(connection) != before:
+            if fingerprint(connection, names=names) != before:
                 raise RuntimeError("ProductionCurrentMigrationChangedRows")
             integrity(connection)
     return CURRENT_TARGET
