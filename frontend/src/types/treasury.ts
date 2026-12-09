@@ -13,6 +13,7 @@ export interface TreasuryAccount {
 
 export interface Remittance {
   accountingStatus?: string | null
+  accountingEffectiveDate?: string | null
   notes?: string | null
   id: string
   attributedProjectId?: string | null
