@@ -185,6 +185,25 @@ export async function cancelPendingApiReads(): Promise<void> {
 
 export function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
   const method = (options.method ?? 'GET').toUpperCase()
+  // Financial commands are deliberately never queued by the PWA. Browsers
+  // may replay requests after reconnecting and an offline queue cannot
+  // revalidate permissions, fiscal-period state or account balances. Reject
+  // before fetch; the same idempotency key can be submitted explicitly once
+  // the authenticated application is online again.
+  if (
+    !['GET', 'HEAD'].includes(method) &&
+    typeof navigator !== 'undefined' &&
+    navigator.onLine === false
+  ) {
+    return Promise.reject(
+      new ApiError(
+        'S4P está sin conexión. La operación no fue enviada ni guardada para reintento.',
+        0,
+        null,
+        'OFFLINE_MUTATION_BLOCKED',
+      ),
+    )
+  }
   // Never abort financial mutations as part of read cancellation.
   if (!['GET', 'HEAD'].includes(method)) return performApiFetch<T>(path, options)
   return trackApiRead(signal => performApiFetch<T>(path, { ...options, signal }), options.signal)

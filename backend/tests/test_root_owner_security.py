@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 from tests.conftest import BOOTSTRAP_ADMIN_PASSWORD
 from tests.helpers import create_company, login_admin
 
@@ -91,3 +93,67 @@ def test_root_owner_totp_is_encrypted_required_and_replay_protected(client, db_s
         "/api/root-owner/authorize", json={"pin": "123456", "totpCode": next_code}
     )
     assert authorized.status_code == 200, authorized.text
+
+
+def test_root_owner_passkey_challenges_are_session_bound_and_single_use(client, monkeypatch):
+    from app.api.routes import root_owner
+
+    login_admin(client)
+    configured = client.put(
+        "/api/root-owner/pin",
+        json={"currentPassword": BOOTSTRAP_ADMIN_PASSWORD, "pin": "123456"},
+    )
+    assert configured.status_code == 200
+    begin = client.post(
+        "/api/root-owner/passkeys/registration/begin",
+        json={"currentPassword": BOOTSTRAP_ADMIN_PASSWORD, "name": "iPhone"},
+    )
+    assert begin.status_code == 200, begin.text
+    assert begin.json()["publicKey"]["challenge"]
+    monkeypatch.setattr(
+        root_owner,
+        "verify_registration_response",
+        lambda **_kwargs: SimpleNamespace(
+            credential_id=b"credential-id", credential_public_key=b"public-key", sign_count=0
+        ),
+    )
+    browser_credential = {
+        "id": "Y3JlZGVudGlhbC1pZA",
+        "rawId": "Y3JlZGVudGlhbC1pZA",
+        "type": "public-key",
+        "response": {
+            "clientDataJSON": "eA",
+            "attestationObject": "eA",
+            "transports": ["internal"],
+        },
+    }
+    finished = client.post(
+        "/api/root-owner/passkeys/registration/finish",
+        json={
+            "challengeId": begin.json()["challengeId"],
+            "credential": browser_credential,
+            "name": "iPhone",
+        },
+    )
+    assert finished.status_code == 200, finished.text
+    assert finished.json()["passkeyCount"] == 1
+    assert client.post("/api/root-owner/revoke").status_code == 200
+
+    authentication = client.post(
+        "/api/root-owner/passkeys/authentication/begin", json={"pin": "123456"}
+    )
+    assert authentication.status_code == 200, authentication.text
+    monkeypatch.setattr(
+        root_owner,
+        "verify_authentication_response",
+        lambda **_kwargs: SimpleNamespace(new_sign_count=1),
+    )
+    payload = {
+        "challengeId": authentication.json()["challengeId"],
+        "credential": browser_credential,
+    }
+    authorized = client.post("/api/root-owner/passkeys/authentication/finish", json=payload)
+    assert authorized.status_code == 200, authorized.text
+    assert authorized.json()["authorized"] is True
+    replay = client.post("/api/root-owner/passkeys/authentication/finish", json=payload)
+    assert replay.status_code == 401

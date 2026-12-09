@@ -13,6 +13,7 @@ import { useAuth } from '../features/auth/auth-context'
 import { useActiveCompany } from '../hooks/useActiveCompany'
 import { useTheme } from '../theme/theme-context'
 import { useModuleVisibility } from '../hooks/useModuleVisibility'
+import { useOnlineStatus } from '../hooks/useOnlineStatus'
 import { globalSearch } from '../services/searchService'
 import { displayUserName } from '../utils/identityLabels'
 import './AppLayout.css'
@@ -30,6 +31,7 @@ export function AppLayout() {
   const { user, logout } = useAuth()
   const isSapGui = activeFamily === 'sap-gui'
   const hiddenGroups = useModuleVisibility()
+  const online = useOnlineStatus()
   const visibleGroups = useMemo(() => filterNavGroups(user?.permissions, hiddenGroups), [user?.permissions, hiddenGroups])
 
   const commandItems = useMemo<CommandItem[]>(
@@ -68,6 +70,12 @@ export function AppLayout() {
       <Sidebar />
       <div className="nx-app-shell__main">
         <Topbar onOpenNav={() => setMobileNavOpen(true)} />
+        {!online ? (
+          <div className="nx-connectivity-banner" role="alert" aria-live="assertive">
+            Sin conexión · Puedes consultar la pantalla cargada, pero S4P no enviará pagos,
+            gastos ni otros cambios hasta recuperar una conexión segura.
+          </div>
+        ) : null}
         <main className="nx-app-shell__content">
           <Outlet />
         </main>
