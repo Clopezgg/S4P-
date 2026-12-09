@@ -79,6 +79,25 @@ class RemittanceResponse(CamelModel):
     accounting_document_id: uuid.UUID
 
 
+class RemittanceStatusTotal(CamelModel):
+    currency_code: str
+    accounting_status: str
+    count: int
+    amount: Decimal
+
+
+class UndatedRemittanceReceipt(CamelModel):
+    document_id: uuid.UUID
+    title: str
+    currency_code: str = "HNL"
+    amount: Decimal
+
+
+class RemittanceOverviewResponse(CamelModel):
+    totals: list[RemittanceStatusTotal]
+    undated_receipts: list[UndatedRemittanceReceipt]
+
+
 class ExpensePaymentDetails(CamelModel):
     beneficiary_type: Literal["SUPPLIER", "WORKER", "CUSTOMER", "PERSON", "BUSINESS", "CONSUMER"]
     beneficiary_id: uuid.UUID | None = None
