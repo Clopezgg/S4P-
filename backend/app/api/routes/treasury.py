@@ -8,9 +8,11 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user_id, get_db
 from app.api.deps_correlation import get_correlation_id
+from app.core.business_time import business_today
 from app.domain.errors import InvalidFinancialReferenceError, NotAuthorizedError, VoucherNotOutflowError
 from app.models.accounting import AccountingDocument, JournalLine
 from app.models.audit import AuditLog
+from app.models.chart_of_accounts import Account
 from app.models.company import Company
 from app.models.crm import Customer
 from app.models.document import Document
@@ -40,6 +42,7 @@ from app.schemas.treasury import (
     HistoricalBeneficiaryBatchRequest,
     HistoricalPaymentDetailsRequest,
     ReconciliationMatchRequest,
+    RemittanceConfirmRequest,
     RemittanceCreateRequest,
     RemittanceEditRequest,
     RemittanceOverviewResponse,
@@ -56,6 +59,7 @@ from app.schemas.treasury import (
 from app.services import (
     audit_service,
     idempotency_service,
+    posting_service,
     treasury_direction_service,
     treasury_service,
     voucher_service,
@@ -189,12 +193,16 @@ def list_remittances(
         .limit(limit)
         .all()
     )
-    statuses = dict(db.execute(select(AccountingDocument.id, AccountingDocument.status).where(
+    statuses = {doc_id: (state, effective_date) for doc_id, state, effective_date in db.execute(select(
+        AccountingDocument.id, AccountingDocument.status, AccountingDocument.effective_date
+    ).where(
         AccountingDocument.company_id == company_id,
         AccountingDocument.id.in_([row.accounting_document_id for row in rows]),
-    )).all())
+    )).all()}
     return [RemittanceResponse.model_validate(row, from_attributes=True).model_copy(
-        update={"accounting_status": statuses.get(row.accounting_document_id)}
+        update={"accounting_status": statuses.get(row.accounting_document_id, (None, None))[0],
+                "accounting_effective_date": statuses.get(row.accounting_document_id, (None, None))[1]
+                if statuses.get(row.accounting_document_id, (None, None))[0] == "POSTED" else None}
     ) for row in rows]
 
 
@@ -330,6 +338,61 @@ def edit_remittance(
                          correlation_id=correlation_id)
     db.commit()
     return response
+
+
+@router.post("/remittances/{remittance_id}/confirm", response_model=RemittanceResponse)
+def confirm_remittance(
+    remittance_id: uuid.UUID,
+    payload: RemittanceConfirmRequest,
+    db: Session = Depends(get_db),
+    user=Depends(require_permission("treasury.remittance", "create")),
+    correlation_id: str = Depends(get_correlation_id),
+) -> RemittanceResponse:
+    row = db.scalar(select(Remittance).where(Remittance.id == remittance_id).with_for_update())
+    if row is None:
+        raise HTTPException(status_code=404, detail="Remesa no encontrada")
+    assert_company_access(db, user_id=user.id, resource="treasury.remittance",
+                          action="create", company_id=row.company_id)
+    if row.attributed_project_id:
+        assert_project_access(db, user_id=user.id, resource="project", action="read",
+                              project_id=row.attributed_project_id)
+    doc = db.scalar(select(AccountingDocument).where(
+        AccountingDocument.id == row.accounting_document_id,
+        AccountingDocument.company_id == row.company_id,
+    ).with_for_update())
+    if doc is None or doc.status != "DRAFT":
+        raise HTTPException(status_code=409, detail="La remesa ya no está pendiente de confirmar")
+    if payload.collection_date > business_today() or not payload.collection_reference.strip():
+        raise HTTPException(status_code=422, detail="Indica fecha real de cobro y constancia de recepción")
+    account = db.get(TreasuryAccount, row.treasury_account_id)
+    counter = db.get(Account, row.counter_account_id)
+    if (account is None or account.company_id != row.company_id or account.status != "ACTIVE"
+            or account.currency_code != row.currency_code or counter is None or not counter.is_postable
+            or counter.account_type not in {"LIABILITY", "EQUITY", "REVENUE"}
+            or counter.id == account.gl_account_id or row.original_amount <= 0 or row.fx_rate != 1
+            or row.base_amount != row.original_amount or doc.currency_code != row.currency_code):
+        raise HTTPException(status_code=422, detail="Revisa la cuenta receptora y clasificación de la remesa")
+    posted = posting_service.post_existing_remittance_draft(
+        db, document_id=doc.id, company_id=row.company_id, remittance_id=row.id,
+        effective_date=payload.collection_date,
+        lines=[
+            posting_service.JournalLineInput(account_id=account.gl_account_id,
+                                            debit_amount=row.original_amount, description="Cobro de remesa confirmado"),
+            posting_service.JournalLineInput(account_id=row.counter_account_id,
+                                            credit_amount=row.original_amount, description="Cobro de remesa confirmado"),
+        ],
+    )
+    audit_service.record(
+        db, actor_user_id=user.id, action="treasury.remittance.confirm", entity_type="treasury.remittance",
+        entity_id=row.id, company_id=row.company_id, project_id=row.attributed_project_id,
+        before={"status": "DRAFT"}, after={"status": "POSTED", "amount": str(row.original_amount),
+            "collectionDate": payload.collection_date.isoformat(), "collectionReference": payload.collection_reference.strip()},
+        correlation_id=correlation_id,
+    )
+    db.commit()
+    return RemittanceResponse.model_validate(row, from_attributes=True).model_copy(
+        update={"accounting_status": posted.status, "accounting_effective_date": posted.effective_date}
+    )
 
 
 @router.post("/remittances", response_model=RemittanceResponse, status_code=201)
