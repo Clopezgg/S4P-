@@ -953,3 +953,10 @@
   border-radius: var(--nx-radius-sm, 6px);
   background: var(--nx-theme-surface-2, #f7f9fb);
 }
+
+/* Financial semantics: identical across themes and views. */
+.nx-financial-amount { font-variant-numeric: tabular-nums; font-weight: 600; }
+.nx-financial-amount--income { color: #15803d; }
+.nx-financial-amount--expense { color: #b91c1c; }
+.nx-financial-amount--transfer { color: #1d4ed8; }
+.nx-financial-amount--pending { color: #a16207; }
