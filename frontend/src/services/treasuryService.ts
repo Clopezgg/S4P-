@@ -207,6 +207,8 @@ export const treasuryService = {
     sender: string; provider: string | null; channel: string | null; reference: string | null;
     notes: string | null; reason: string; originalAmount?: string; remittanceDate?: string; treasuryAccountId?: string
   }) => normalizeRemittance(await apiFetch<RemittanceWire>(`/treasury/remittances/${id}`, { method: 'PATCH', body: JSON.stringify(payload) })),
+  confirmRemittance: async (id: string, payload: { collectionDate: string; collectionReference: string; confirmed: true }) =>
+    normalizeRemittance(await apiFetch<RemittanceWire>(`/treasury/remittances/${id}/confirm`, { method: 'POST', body: JSON.stringify(payload) })),
   createRemittance: (payload: CreateRemittancePayload, idempotencyKey: string) =>
     apiFetch<Remittance>('/treasury/remittances', {
       method: 'POST',
