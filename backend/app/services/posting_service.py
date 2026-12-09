@@ -311,6 +311,63 @@ def post_manual(
     return document
 
 
+def post_existing_remittance_draft(
+    db: Session,
+    *,
+    document_id: uuid.UUID,
+    company_id: uuid.UUID,
+    remittance_id: uuid.UUID,
+    effective_date: date,
+    lines: list[JournalLineInput],
+) -> AccountingDocument:
+    """Post a confirmed historical remittance without allocating a new document.
+
+    The caller holds the remittance row lock and commits its audit event and
+    financial effects together. Only empty CENTRAL REM drafts can be posted.
+    """
+    document = db.scalar(select(AccountingDocument).where(
+        AccountingDocument.id == document_id,
+        AccountingDocument.company_id == company_id,
+    ).with_for_update())
+    if (document is None or document.status != "DRAFT" or document.document_type_code != "REM"
+            or document.scope != "CENTRAL" or document.project_id is not None):
+        raise InvalidFinancialReferenceError("El documento no es una remesa pendiente válida")
+    if db.scalar(select(JournalLine.id).where(JournalLine.accounting_document_id == document.id).limit(1)):
+        raise InvalidFinancialReferenceError("El borrador ya tiene líneas contables")
+    links = db.execute(select(AccountingSourceLink).where(
+        AccountingSourceLink.accounting_document_id == document.id
+    )).scalars().all()
+    if len(links) > 1 or any(
+        link.source_type != "remittance" or link.source_id != remittance_id for link in links
+    ):
+        raise InvalidFinancialReferenceError("El vínculo documental de la remesa no es válido")
+    company = db.get(Company, company_id)
+    if company is None or document.currency_code != company.functional_currency_code or document.fx_rate != 1:
+        raise InvalidFinancialReferenceError("Confirma una remesa en moneda funcional y tasa contable unitaria")
+    _validate_scope(document.scope, document.project_id)
+    _validate_balance(lines)
+    _validate_financial_references(db, company_id=company_id, document_project_id=None, lines=lines)
+    _assert_fiscal_period_allows_posting(
+        db, company_id=company_id, as_of=effective_date, document_type_code="REM"
+    )
+    for line in lines:
+        db.add(JournalLine(
+            accounting_document_id=document.id, account_id=line.account_id,
+            debit_amount=line.debit_amount, credit_amount=line.credit_amount,
+            description=line.description, project_id=line.project_id,
+            cost_center_id=line.cost_center_id, extra_dimensions=line.extra_dimensions,
+        ))
+    if not links:
+        db.add(AccountingSourceLink(
+            accounting_document_id=document.id, source_type="remittance", source_id=remittance_id
+        ))
+    document.effective_date = effective_date
+    document.status = "POSTED"
+    document.posted_at = datetime.now(timezone.utc)
+    db.flush()
+    return document
+
+
 def reverse_document(
     db: Session, *, document_id: uuid.UUID, reason: str, commit: bool = True
 ) -> AccountingDocument:
