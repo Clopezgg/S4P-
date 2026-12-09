@@ -197,7 +197,7 @@ export function TreasuryPage() {
     {
       key: 'amount',
       header: 'Importe',
-      render: (row) => formatMoney(row.originalAmount, row.currencyCode),
+      render: (row) => <span className={`nx-financial-amount nx-financial-amount--${row.accountingStatus === 'POSTED' ? 'income' : 'pending'}`}>{formatMoney(row.originalAmount, row.currencyCode)}</span>,
     },
     {
       key: 'method',
