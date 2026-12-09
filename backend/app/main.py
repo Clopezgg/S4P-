@@ -35,9 +35,11 @@ from app.api.routes import (
     financial_reversals,
     fiscal,
     health,
+    intelligence,
     inventory,
     master_data,
     master_dimensions,
+    module_configuration,
     notifications,
     obligation_plans,
     personal_tasks,
@@ -48,8 +50,10 @@ from app.api.routes import (
     project_management,
     projects,
     quality,
+    real_estate,
     reports,
     rfi,
+    root_owner,
     safety,
     search,
     site_reports,
@@ -57,6 +61,7 @@ from app.api.routes import (
     suppliers,
     treasury,
     treasury_advanced,
+    vehicles,
     voucher_verification,
     work_needs,
     workforce,
@@ -168,12 +173,15 @@ def create_app() -> FastAPI:
     app.include_router(master_data.router, prefix="/api")
     app.include_router(access_management.router, prefix="/api")
     app.include_router(master_dimensions.router, prefix="/api")
+    app.include_router(module_configuration.router, prefix="/api")
+    app.include_router(root_owner.router, prefix="/api")
     app.include_router(company_management.router, prefix="/api")
     app.include_router(fiscal.router, prefix="/api")
     app.include_router(accounting.router, prefix="/api")
     app.include_router(suppliers.router, prefix="/api")
     app.include_router(procurement.router, prefix="/api")
     app.include_router(inventory.router, prefix="/api")
+    app.include_router(intelligence.router, prefix="/api")
     app.include_router(projects.router, prefix="/api")
     app.include_router(project_management.router, prefix="/api")
     app.include_router(project_budget_management.router, prefix="/api")
@@ -193,6 +201,7 @@ def create_app() -> FastAPI:
     app.include_router(submittals.router, prefix="/api")
     app.include_router(site_reports.router, prefix="/api")
     app.include_router(quality.router, prefix="/api")
+    app.include_router(real_estate.router, prefix="/api")
     app.include_router(safety.router, prefix="/api")
     app.include_router(audit.router, prefix="/api")
     app.include_router(approvals.router, prefix="/api")
@@ -201,6 +210,7 @@ def create_app() -> FastAPI:
     app.include_router(reports.router, prefix="/api")
     app.include_router(search.router, prefix="/api")
     app.include_router(voucher_verification.router, prefix="/api")
+    app.include_router(vehicles.router, prefix="/api")
 
     if settings.frontend_dist_dir:
         from app.api.frontend import register_frontend

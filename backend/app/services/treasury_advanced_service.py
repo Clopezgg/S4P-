@@ -201,6 +201,15 @@ def reserved_amount(
     return Decimal(db.execute(stmt).scalar_one())
 
 
+def third_party_amount(db: Session, *, treasury_account_id: uuid.UUID) -> Decimal:
+    stmt = select(func.coalesce(func.sum(FundRestriction.amount), 0)).where(
+        FundRestriction.treasury_account_id == treasury_account_id,
+        FundRestriction.active.is_(True),
+        FundRestriction.owner_type == "THIRD_PARTY",
+    )
+    return Decimal(db.execute(stmt).scalar_one())
+
+
 def available_balance(
     db: Session,
     *,

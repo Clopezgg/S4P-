@@ -10,6 +10,7 @@ import { useActiveCompany } from '../../hooks/useActiveCompany'
 import { resolveHomeConfig } from './roleHomes'
 import { MiTrabajoHoy } from './MiTrabajoHoy'
 import { HomeForecastCard } from './HomeForecastCard'
+import { RemittanceOverviewCard } from '../treasury/RemittanceOverviewCard'
 import { HomeBankAccountsCard } from './HomeBankAccountsCard'
 import { ExecutiveModuleDirectory } from './ExecutiveModuleDirectory'
 import { HomeCashDestinations } from './HomeCashDestinations'
@@ -86,11 +87,13 @@ export function HomePage() {
               <StatCard
                 icon={<span className="nx-kpi-tile nx-kpi-tile--income"><Icon name="chart" /></span>}
                 label={companySummaryQuery.data.fiscalPeriodLabel ? `Ingresos · ${companySummaryQuery.data.fiscalPeriodLabel}` : 'Ingresos del mes calendario'}
+                valueTone="income"
                 value={formatMoney(companySummaryQuery.data.periodIncome, companySummaryQuery.data.currency)}
               />
               <StatCard
                 icon={<span className="nx-kpi-tile nx-kpi-tile--expense"><Icon name="receipt" /></span>}
                 label={companySummaryQuery.data.fiscalPeriodLabel ? `Gastos · ${companySummaryQuery.data.fiscalPeriodLabel}` : 'Gastos del mes calendario'}
+                valueTone="expense"
                 value={formatMoney(companySummaryQuery.data.periodExpense, companySummaryQuery.data.currency)}
               />
               <StatCard
@@ -117,6 +120,7 @@ export function HomePage() {
             <HomePersonalTasks key={activeCompanyId} companyId={activeCompanyId} />
               </div>
               <aside className="nx-signature-home-inspector" aria-label="Posición financiera y proyección">
+                <RemittanceOverviewCard companyId={activeCompanyId} />
                 <HomeBankAccountsCard companyId={activeCompanyId} />
                 <HomeForecastCard companyId={activeCompanyId} />
               </aside>

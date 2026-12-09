@@ -533,6 +533,12 @@ def _direct_payment_receipt(document, issuance, details: dict, verify_url: str, 
     pale = colors.HexColor("#f1f3f5")
     line = colors.HexColor("#b6c2ca")
     right = ParagraphStyle("s4p-right", parent=styles["value"], alignment=2)
+    receipt_brand = ParagraphStyle(
+        "s4p-receipt-brand", parent=styles["brand"], fontSize=28, leading=30, textColor=navy
+    )
+    receipt_title = ParagraphStyle(
+        "s4p-receipt-title", parent=styles["doctype"], fontSize=14, leading=16, alignment=2
+    )
     amount_style = ParagraphStyle("s4p-amount", parent=styles["amount"], alignment=2, textColor=navy)
     green_style = ParagraphStyle("s4p-paid", parent=styles["total"], alignment=2, textColor=green)
     balance_style = ParagraphStyle("s4p-balance", parent=styles["amount"], alignment=2, textColor=colors.HexColor("#9c2931"))
@@ -551,40 +557,50 @@ def _direct_payment_receipt(document, issuance, details: dict, verify_url: str, 
     def panel(rows, widths, shade=None):
         table = Table(rows, colWidths=[w * cm for w in widths])
         commands = [("BOX", (0, 0), (-1, -1), 0.7, line), ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                    ("TOPPADDING", (0, 0), (-1, -1), 7), ("BOTTOMPADDING", (0, 0), (-1, -1), 7)]
+                    ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5)]
         if shade:
             commands.append(("BACKGROUND", (0, 0), (-1, -1), shade))
         table.setStyle(TableStyle(commands))
         return table
-    top = Table([[[para("S4P", "brand"), para("GESTIÓN EMPRESARIAL", "label")],
-                  [_plain_paragraph("COMPROBANTE DE PAGOS", right),
+    top = Table([[[_plain_paragraph("S4P", receipt_brand), para("GESTIÓN EMPRESARIAL", "label")],
+                  [_plain_paragraph("DOCUMENTO CONTRACTUAL" if contract_context else "DOCUMENTO FINANCIERO", styles["small"]),
+                   _plain_paragraph("COMPROBANTE DE PAGOS", receipt_title),
                    _plain_paragraph(issuance.document_number, right),
-                   _plain_paragraph("Emisión: " + issuance.issued_on.strftime("%d/%m/%Y"), right)]]],
+                   _plain_paragraph(
+                       "Preparado: " + issuance.issued_on.strftime("%d/%m/%Y")
+                       + " · Corte: " + paid_date.strftime("%d/%m/%Y"), right
+                   )]]],
                 colWidths=[7 * cm, 9.5 * cm])
     top.setStyle(TableStyle([("LINEABOVE", (0, 0), (-1, 0), 4, navy),
                              ("LINEBELOW", (0, 0), (-1, 0), 1, navy),
-                             ("VALIGN", (0, 0), (-1, -1), "TOP"), ("TOPPADDING", (0, 0), (-1, -1), 10),
-                             ("BOTTOMPADDING", (0, 0), (-1, -1), 10)]))
-    result = [top, Spacer(1, 10)]
+                             ("VALIGN", (0, 0), (-1, -1), "TOP"), ("TOPPADDING", (0, 0), (-1, -1), 5),
+                             ("BOTTOMPADDING", (0, 0), (-1, -1), 5)]))
+    result = [top, Spacer(1, 5)]
     if document.status == "REVERSED" or issuance.status == "VOIDED":
         result.append(para("COMPROBANTE ANULADO / REVERSADO", "value"))
     result.extend([panel([[[para("BENEFICIARIO / CONTRATISTA" if contract_context else "BENEFICIARIO", "label"), para(issuance.beneficiary_name_snapshot, "value"),
-                            para(details.get("activity") or "—", "small")],
+                            para("Banco de destino: " + (issuance.bank_name_snapshot or "—"), "small")],
                            [para("ORDENANTE", "label"), para(issuance.payer_name_snapshot, "value"),
                             para(issuance.company_name_snapshot, "small"),
                             para(issuance.company_address_snapshot or "", "small"),
                             para("RTN " + issuance.company_fiscal_id_snapshot if issuance.company_fiscal_id_snapshot else "", "small"),
                             para("Cuenta origen: " + (issuance.bank_account_mask_snapshot or issuance.bank_name_snapshot or "—"), "small")]]],
-                         [9.4, 7.1], pale), Spacer(1, 12)])
+                         [9.4, 7.1], pale), Spacer(1, 6)])
+    if contract_context:
+        result.append(para("Contrato: " + contract_context["contract_number"], "value"))
+        if contract_context.get("contract_category"):
+            result.append(para("Categoría del contrato: " + contract_context["contract_category"], "small"))
     result.append(panel([[[para(operation if contract_context else operation.upper() + " · " + paid_date.strftime("%m/%Y"), "section"),
                            para("Fecha de pago: " + paid_date.strftime("%d/%m/%Y")),
-                           para(method + " · " + reference), para("Proyecto: " + (issuance.project_name_snapshot or "General"))],
+                           para(method + " · " + reference)],
                           _plain_paragraph(money, amount_style)]], [10, 6.5]))
-    if contract_context:
-        result.extend([para("Contrato: " + contract_context["contract_number"] + " · Categoría del contrato: " + (contract_context.get("contract_category") or "—"), "small"),
-                       para("Pagos del contrato a la fecha", "section")])
-    result.extend([Spacer(1, 8), para("RELACIÓN DE ABONOS CONTRACTUALES" if contract_context else "RELACIÓN DE PAGOS", "section")])
-    rows = [[_plain_paragraph(x, white) for x in ("N.º", "FECHA", "CONCEPTO / MEDIO", "REFERENCIA", "IMPORTE")]]
+    result.extend([Spacer(1, 4), para("RELACIÓN DE ABONOS CONTRACTUALES" if contract_context else "RELACIÓN DE PAGOS", "section")])
+    amount_heading = (
+        "IMPORTE (L)"
+        if issuance.currency_code_snapshot == "HNL"
+        else "IMPORTE (" + issuance.currency_code_snapshot + ")"
+    )
+    rows = [[_plain_paragraph(x, white) for x in ("N.º", "FECHA", "CONCEPTO / MEDIO", "REFERENCIA", amount_heading)]]
     distributions = {}
     highlighted = []
     if contract_context:
@@ -592,26 +608,29 @@ def _direct_payment_receipt(document, issuance, details: dict, verify_url: str, 
             label = "Anticipo" if "ADVANCE" in record["kinds"] else "Abono"
             row_method = methods.get(record["method"], record["method"] or "Sin confirmar")
             if record["current"]:
-                label += " · Pago actual"
                 highlighted.append(index)
-            label += " · " + ", ".join(record["periods"]) + " · " + row_method
+            label += " · " + row_method
+            if record.get("periods"):
+                label += " · " + ", ".join(record["periods"])
+            if record["current"]:
+                label += " · Pago actual"
             rows.append([para(f"{index:02d}"), para(date.fromisoformat(record["date"]).strftime("%d/%m/%y")),
                          para(label), para(record["reference"] or "—"),
-                         _plain_paragraph(format_money(record["amount"], issuance.currency_code_snapshot), right)])
+                         _plain_paragraph(f"{record['amount']:,.2f}", right)])
             distributions[row_method] = distributions.get(row_method, Decimal("0.00")) + record["amount"]
     else:
         rows.append([para("01"), para(paid_date.strftime("%d/%m/%y")), para((document.description or operation) + " · " + method),
-                     para(reference), _plain_paragraph(money, right)])
+                     para(reference), _plain_paragraph(f"{issuance.amount_snapshot:,.2f}", right)])
         distributions[method] = issuance.amount_snapshot
         highlighted.append(1)
     table = Table(rows, colWidths=[w * cm for w in [1, 2.3, 6.3, 3.4, 3.5]], repeatRows=1)
     commands = [("BACKGROUND", (0, 0), (-1, 0), navy),
                 ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, pale]),
                 ("GRID", (0, 0), (-1, -1), .35, line), ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5)]
+                ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3)]
     commands.extend(("BACKGROUND", (0, index), (-1, index), colors.HexColor("#dfe9ee")) for index in highlighted)
     table.setStyle(TableStyle(commands))
-    result.extend([table, Spacer(1, 9)])
+    result.extend([table, Spacer(1, 5)])
     distribution = [para("DISTRIBUCIÓN DE PAGOS", "label")]
     distribution.extend(para(label + ": " + format_money(amount, issuance.currency_code_snapshot)) for label, amount in distributions.items())
     distribution.extend([para("CONTROL DOCUMENTAL", "label"), para("Código: " + issuance.verification_code, "small"),
@@ -627,16 +646,16 @@ def _direct_payment_receipt(document, issuance, details: dict, verify_url: str, 
     else:
         totals = [para("TOTAL ABONADO EN ESTE COMPROBANTE", "label"), _plain_paragraph(money, green_style),
                   para("Sin saldo contractual asociado", "small")]
-    result.extend([panel([[distribution, totals]], [8, 8.5]), Spacer(1, 10)])
+    result.extend([panel([[distribution, totals]], [8, 8.5]), Spacer(1, 5)])
     if issuance.payment_observations_snapshot:
         result.append(para("Observaciones: " + issuance.payment_observations_snapshot))
     result.extend([para("____________________________________", "small"), para(issuance.payer_name_snapshot + " · Ordenante", "small"),
-                   Spacer(1, 14), para("ACUSE DE RECEPCIÓN DOCUMENTAL", "section"),
+                   Spacer(1, 7), para("ACUSE DE RECEPCIÓN DOCUMENTAL", "section"),
                    para(issuance.beneficiary_name_snapshot, "value"),
                    para("Acuso recibo del comprobante del pago de fecha " + paid_date.strftime("%d/%m/%Y") + "."),
-                   Spacer(1, 17)])
+                   Spacer(1, 8)])
     signature = Table([[para("____________________________"), para("____________________________")],
-                       [para("Firma del beneficiario", "small"), para("Fecha de recepción", "small")]], colWidths=[8.25 * cm, 8.25 * cm])
+                       [para("Firma del contratista" if contract_context else "Firma del beneficiario", "small"), para("Fecha de recepción", "small")]], colWidths=[8.25 * cm, 8.25 * cm])
     result.append(signature)
     return result
 
@@ -1038,7 +1057,11 @@ def generate_voucher_pdf(
         bottomMargin=2.1 * cm,
         title=f"Comprobante {document.document_number}",
         author="S4P",
-        subject=f"Comprobante de pago {document.document_number}",
+        subject=(
+            f"Comprobante de pago {document.document_number} · Pagos del contrato a la fecha"
+            if contract_ctx
+            else f"Comprobante de pago {document.document_number}"
+        ),
     )
     doc.pageCompression = 0
     furniture = _page_furniture(document.document_number, verification_code)

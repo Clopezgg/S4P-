@@ -25,6 +25,7 @@ import {
   type CashFlowGranularityOption,
   type CashFlowMode,
   type CashFlowRange,
+  type ProjectionHorizon,
   type CashFlowRow,
 } from './cashflow'
 import './cashflow/cashflow.css'
@@ -42,6 +43,7 @@ export function CashForecastPage() {
   const [mode, setMode] = useState<CashFlowMode>('REALIZADO')
   const [range, setRange] = useState<CashFlowRange>('3M')
   const [granularity, setGranularity] = useState<CashFlowGranularityOption>('auto')
+  const [projectionDays, setProjectionDays] = useState<ProjectionHorizon>(91)
   const [drill, setDrill] = useState<{ from: string; to: string; label: string } | null>(null)
 
   const {
@@ -51,7 +53,7 @@ export function CashForecastPage() {
     isLoading: seriesLoading,
     isError: seriesError,
     refetch: seriesRefetch,
-  } = useCashFlowSeries({ companyId: activeCompanyId, mode, range, granularity })
+  } = useCashFlowSeries({ companyId: activeCompanyId, mode, range, granularity, projectionDays })
 
   const drillQuery = useQuery({
     queryKey: ['cash-flow-movements', activeCompanyId, drill?.from, drill?.to],
@@ -233,6 +235,8 @@ export function CashForecastPage() {
         onRangeChange={setRange}
         granularity={granularity}
         onGranularityChange={setGranularity}
+        projectionDays={projectionDays}
+        onProjectionDaysChange={setProjectionDays}
       />
 
       <Card>

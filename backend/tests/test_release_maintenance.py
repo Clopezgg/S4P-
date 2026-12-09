@@ -31,8 +31,24 @@ def recovery_database():
         with engine.begin() as connection:
             config.attributes["connection"] = connection
             command.upgrade(config, maintenance.PARENT)
+        # The historical schema predates ROOT PIN and MFA columns. Seed a real
+        # legacy identity with SQL, then use the normal catalog/RBAC bootstrap.
+        from app.security.passwords import hash_password
+        settings = get_settings()
+        user_id = uuid.uuid4()
+        with engine.begin() as connection:
+            connection.execute(text(
+                "INSERT INTO users(id,email,full_name,password_hash,is_active,failed_login_attempts) "
+                "VALUES (:id,:email,'Recovery QA',:password,true,0)"
+            ), {"id": user_id, "email": settings.bootstrap_admin_email,
+                "password": hash_password(settings.bootstrap_admin_password)})
         with Session(engine) as session:
             bootstrap_admin_if_needed(session)
+            session.execute(text(
+                "INSERT INTO user_roles(id,user_id,role_id) "
+                "SELECT :id,:user_id,id FROM roles WHERE name='Administrator'"
+            ), {"id": uuid.uuid4(), "user_id": user_id})
+            session.commit()
         yield engine
     finally:
         engine.dispose()
@@ -189,3 +205,35 @@ def test_current_upgrade_keeps_restored_schema_and_rows_after_rehearsal(recovery
         head = ScriptDirectory.from_config(config).get_current_head()
     assert maintenance.rehearse_current_upgrade(engine) == head
     assert snapshot(engine) == before
+
+
+def test_signature_upgrade_preserves_existing_rows_and_rehearses_before_commit(recovery_database):
+    engine = recovery_database
+    with engine.begin() as connection:
+        command.upgrade(maintenance.migration_config(connection), maintenance.CURRENT_TARGET)
+        columns = maintenance.existing_columns(connection)
+        original = maintenance.projected_fingerprint(connection, columns)
+    assert maintenance.rehearse_signature_upgrade(engine) == maintenance.SIGNATURE_TARGET
+    with engine.connect() as connection:
+        assert maintenance.current_task_revision(connection) == maintenance.CURRENT_TARGET
+        assert maintenance.projected_fingerprint(connection, columns) == original
+        assert connection.scalar(text("SELECT to_regclass('public.vehicle_profiles') IS NULL"))
+    host, database = maintenance.source_identity(engine.url)
+    assert maintenance.change_signature_source(
+        engine, expected_host_digest=host, expected_database=database
+    ) == maintenance.SIGNATURE_TARGET
+    with engine.connect() as connection:
+        maintenance.signature_schema(connection)
+        assert maintenance.projected_fingerprint(connection, columns) == original
+
+
+def test_signature_upgrade_refuses_wrong_identity(recovery_database):
+    engine = recovery_database
+    with engine.begin() as connection:
+        command.upgrade(maintenance.migration_config(connection), maintenance.CURRENT_TARGET)
+    with pytest.raises(RuntimeError, match="ProductionDatabaseIdentityChanged"):
+        maintenance.change_signature_source(
+            engine, expected_host_digest="unapproved", expected_database=engine.url.database
+        )
+    with engine.connect() as connection:
+        assert maintenance.current_task_revision(connection) == maintenance.CURRENT_TARGET

@@ -312,6 +312,7 @@ export function FundRestrictionsPage() {
     { key: 'account', header: 'Cuenta', render: (row) => accountNames.get(row.treasuryAccountId) ?? 'Tesorería' },
     { key: 'amount', header: 'Importe', render: (row) => formatMoney(row.amount, accountCurrencies.get(row.treasuryAccountId)) },
     { key: 'project', header: 'Reservado para', render: (row) => row.restrictedForProjectId ? projectNames.get(row.restrictedForProjectId) ?? 'Proyecto' : 'Uso restringido general' },
+    { key: 'owner', header: 'Propiedad', render: (row) => row.ownerType === 'THIRD_PARTY' ? `Tercero · ${row.ownerName}` : 'Fondos propios' },
     { key: 'reason', header: 'Motivo', render: (row) => row.description },
     { key: 'status', header: 'Estado', render: (row) => <Badge tone={row.active ? 'warning' : 'neutral'}>{row.active ? 'Activa' : 'Liberada'}</Badge> },
     { key: 'actions', header: 'Acciones', render: (row) => row.active ? <Button variant="secondary" onClick={() => release.mutate(row.id)}>Liberar</Button> : <span className="nx-field__hint">Liberada</span> },
@@ -322,7 +323,7 @@ export function FundRestrictionsPage() {
     <CompanyHeader title="Restricciones de fondos" description="Reserva efectivo sin transferir su propiedad al proyecto y muestra el saldo realmente disponible para nuevas salidas." />
     <Card title="Disponibilidad">
       <Select label="Cuenta de Tesorería" value={effectiveAccountId} onChange={(event) => setSelectedAccountId(event.target.value)}>{accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}</Select>
-      {availabilityQuery.isLoading ? <LoadingState label="Calculando disponibilidad…" /> : availability ? <div className="nx-dashboard__kpi-grid"><Card title="Saldo contable"><strong>{formatMoney(availability.balance, selectedCurrency)}</strong></Card><Card title="Restringido"><strong>{formatMoney(availability.reservedAmount, selectedCurrency)}</strong></Card><Card title="Disponible"><strong>{formatMoney(availability.availableAmount, selectedCurrency)}</strong></Card></div> : null}
+      {availabilityQuery.isLoading ? <LoadingState label="Calculando disponibilidad…" /> : availability ? <div className="nx-dashboard__kpi-grid"><Card title="Saldo contable"><strong>{formatMoney(availability.balance, selectedCurrency)}</strong></Card><Card title="Restringido"><strong>{formatMoney(availability.reservedAmount, selectedCurrency)}</strong></Card><Card title="Pertenece a terceros"><strong>{formatMoney(availability.thirdPartyAmount, selectedCurrency)}</strong></Card><Card title="Disponible"><strong>{formatMoney(availability.availableAmount, selectedCurrency)}</strong></Card></div> : null}
       <Button onClick={() => setCreateOpen(true)} disabled={accounts.length === 0}>Nueva restricción</Button>
     </Card>
     {restrictionsQuery.isLoading ? <LoadingState label="Cargando restricciones…" /> : restrictionsQuery.isError ? <ErrorState description="No se pudieron cargar las restricciones." onRetry={() => restrictionsQuery.refetch()} /> : <Table columns={columns} rows={restrictionsQuery.data ?? []} getRowKey={(row) => row.id} emptyMessage="No hay restricciones de fondos activas o históricas." />}
@@ -336,16 +337,20 @@ function CreateRestrictionModal({ accounts, projects, onClose, onCreated }: { ac
   const [projectId, setProjectId] = useState('')
   const [amount, setAmount] = useState<number | null>(null)
   const [description, setDescription] = useState('')
+  const [ownerType, setOwnerType] = useState<'OWNED' | 'THIRD_PARTY'>('OWNED')
+  const [ownerName, setOwnerName] = useState('')
   const create = useMutation({
-    mutationFn: () => treasuryService.createFundRestriction({ treasuryAccountId, restrictedForProjectId: projectId || null, amount: String(amount ?? 0), description: description.trim() }),
+    mutationFn: () => treasuryService.createFundRestriction({ treasuryAccountId, restrictedForProjectId: projectId || null, amount: String(amount ?? 0), description: description.trim(), ownerType, ownerName: ownerType === 'THIRD_PARTY' ? ownerName.trim() : null }),
     onSuccess: () => { onCreated(); onClose() },
     onError: (error) => handleMutationError(error, 'Crear restricción de fondos'),
   })
   return <Modal open title="Nueva restricción de fondos" onClose={onClose}><form className="nx-treasury__form" onSubmit={(event) => { event.preventDefault(); create.mutate() }}>
     <Select label="Cuenta" value={treasuryAccountId} onChange={(event) => setTreasuryAccountId(event.target.value)}>{accounts.map((account) => <option key={account.id} value={account.id}>{account.name} — {account.currencyCode}</option>)}</Select>
     <Select label="Proyecto beneficiario (opcional)" value={projectId} onChange={(event) => setProjectId(event.target.value)}><option value="">Restricción general</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.code ? `${project.code} — ` : ''}{project.name}</option>)}</Select>
+    <Select label="Propiedad de los fondos" value={ownerType} onChange={(event) => setOwnerType(event.target.value as 'OWNED' | 'THIRD_PARTY')}><option value="OWNED">Fondos propios restringidos</option><option value="THIRD_PARTY">Fondos de terceros protegidos</option></Select>
+    {ownerType === 'THIRD_PARTY' ? <Input label="Propietario de los fondos" value={ownerName} onChange={(event) => setOwnerName(event.target.value)} required /> : null}
     <MoneyInput label="Importe" value={amount} onChange={setAmount} />
     <Input label="Motivo" value={description} onChange={(event) => setDescription(event.target.value)} required />
-    <Button type="submit" loading={create.isPending} disabled={!treasuryAccountId || !amount || amount <= 0 || !description.trim()}>Crear restricción</Button>
+    <Button type="submit" loading={create.isPending} disabled={!treasuryAccountId || !amount || amount <= 0 || !description.trim() || (ownerType === 'THIRD_PARTY' && !ownerName.trim())}>Crear restricción</Button>
   </form></Modal>
 }

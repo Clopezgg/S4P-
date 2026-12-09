@@ -64,6 +64,9 @@ const IMPLEMENTED_ROUTES: Record<string, LazyRoute> = {
   '/finanzas/activos': async () => ({
     Component: (await import('../features/assets/FixedAssetsPage')).FixedAssetsPage,
   }),
+  '/finanzas/patrimonio-inmobiliario': async () => ({
+    Component: (await import('../features/assets/RealEstatePage')).RealEstatePage,
+  }),
   '/proyectos': async () => ({
     Component: (await import('../features/projects/ProjectsPage')).ProjectsPage,
   }),
@@ -136,6 +139,9 @@ const IMPLEMENTED_ROUTES: Record<string, LazyRoute> = {
     const { EquipmentPage } = await import('../features/equipment/EquipmentPage')
     return { Component: () => <EquipmentPage defaultTab="mantenimiento" /> }
   },
+  '/recursos/vehiculos': async () => ({
+    Component: (await import('../features/equipment/VehiclesPage')).VehiclesPage,
+  }),
   '/control/documentos': async () => ({
     Component: (await import('../features/documents/DocumentsPage')).DocumentsPage,
   }),
@@ -147,6 +153,9 @@ const IMPLEMENTED_ROUTES: Record<string, LazyRoute> = {
   }),
   '/control/configuracion': async () => ({
     Component: (await import('../features/settings/CompanySettingsWorkspace')).CompanySettingsWorkspace,
+  }),
+  '/control/intelligence': async () => ({
+    Component: (await import('../features/intelligence/IntelligencePage')).IntelligencePage,
   }),
   '/control/reportes': async () => ({
     Component: (await import('../features/reports/ReportsPage')).ReportsPage,

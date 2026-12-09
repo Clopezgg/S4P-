@@ -12,6 +12,7 @@ import { formatPeriodLabel } from './periodLabel'
 export type CashFlowMode = 'REALIZADO' | 'PROYECTADO'
 export type CashFlowRange = '1M' | '3M' | '6M' | '12M'
 export type CashFlowGranularityOption = CashFlowGranularity | 'auto'
+export type ProjectionHorizon = 7 | 15 | 30 | 60 | 90 | 91 | 365
 
 export const RANGE_DAYS: Record<CashFlowRange, number> = {
   '1M': 30,
@@ -64,6 +65,7 @@ export interface UseCashFlowSeriesArgs {
   mode: CashFlowMode
   range: CashFlowRange
   granularity: CashFlowGranularityOption
+  projectionDays?: ProjectionHorizon
 }
 
 export interface UseCashFlowSeriesResult {
@@ -85,6 +87,7 @@ export function useCashFlowSeries({
   mode,
   range,
   granularity,
+  projectionDays = 91,
 }: UseCashFlowSeriesArgs): UseCashFlowSeriesResult {
   const from = isoDaysAgo(RANGE_DAYS[range])
   const to = today()
@@ -102,8 +105,8 @@ export function useCashFlowSeries({
   })
 
   const forecastQuery = useQuery({
-    queryKey: ['cash-forecast', companyId],
-    queryFn: ({ signal }) => cashForecastService.get(companyId as string, signal),
+    queryKey: ['cash-forecast', companyId, projectionDays],
+    queryFn: ({ signal }) => cashForecastService.get(companyId as string, projectionDays, signal),
     enabled: Boolean(companyId) && mode === 'PROYECTADO',
   })
 

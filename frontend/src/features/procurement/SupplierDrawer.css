@@ -1,0 +1,12 @@
+.nx-contractor-dossier{border-block:1px solid var(--nx-color-border);padding-block:14px;margin-block:14px}
+.nx-contractor-dossier__heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:12px}
+.nx-contractor-dossier__heading p{margin:0 0 4px}
+.nx-contractor-dossier__heading small,.nx-contractor-dossier__contract small{color:var(--nx-color-text-muted)}
+.nx-contractor-dossier__contracts{display:grid;gap:10px}
+.nx-contractor-dossier__contract{border:1px solid var(--nx-color-border);border-radius:8px;padding:12px;background:var(--nx-color-surface)}
+.nx-contractor-dossier__title{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.nx-contractor-dossier__contract dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px;margin:0 0 10px}
+.nx-contractor-dossier__contract dl>div{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid var(--nx-color-border);padding-bottom:5px}
+.nx-contractor-dossier__contract dt{color:var(--nx-color-text-muted)}
+.nx-contractor-dossier__contract dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;font-weight:650}
+@media(max-width:600px){.nx-contractor-dossier__heading{display:grid}.nx-contractor-dossier__contract dl{grid-template-columns:minmax(0,1fr)}}

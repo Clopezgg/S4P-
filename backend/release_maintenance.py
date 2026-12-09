@@ -40,6 +40,7 @@ TARGET = "9083ca4ebf44"
 # approved by changing the legacy target value.
 CURRENT_PARENT = "74dd297eac13"
 CURRENT_TARGET = "ab19f02c6d71"
+SIGNATURE_TARGET = "0a4d2c7e9b51"
 PREVIOUS_APPLICATION = "62426b786c2deb4921d17597001a0879d8e2bb60"
 REPORT = {"status": "running", "stage": "initializing"}
 REPORT_LOCK = threading.Lock()
@@ -207,6 +208,98 @@ def fingerprint(connection, *, names=None):
     return digest.digest()
 
 
+def existing_columns(connection):
+    """Capture the existing schema projection before an additive upgrade."""
+    columns = {}
+    business_tables_set = set(business_tables(connection))
+    for table, column in connection.execute(text(
+        "SELECT table_name, column_name FROM information_schema.columns "
+        "WHERE table_schema='public' AND table_name <> 'alembic_version' "
+        "ORDER BY table_name, ordinal_position"
+    )):
+        if table in business_tables_set:
+            columns.setdefault(table, []).append(column)
+    return columns
+
+
+def projected_fingerprint(connection, columns):
+    """Compare all pre-upgrade columns, including nulls and every existing row."""
+    digest = hashlib.sha256()
+    quote = connection.dialect.identifier_preparer.quote_identifier
+    for table, names in sorted(columns.items()):
+        digest.update(table.encode() + b"\\0")
+        projection = ", ".join(quote(name) for name in names)
+        for row in connection.execute(text(
+            f"SELECT to_jsonb(t)::text FROM (SELECT {projection} "
+            f"FROM public.{quote(table)}) t ORDER BY to_jsonb(t)::text"
+        )).scalars():
+            data = row.encode()
+            digest.update(len(data).to_bytes(8, "big") + data)
+    return digest.digest()
+
+
+def signature_schema(connection):
+    actual = connection.execute(text("SELECT version_num FROM alembic_version")).scalars().all()
+    if actual != [SIGNATURE_TARGET]:
+        raise RuntimeError("SignatureRevisionMismatch")
+    required = {
+        "module_configurations": {"company_id", "module_key", "is_visible"},
+        "real_estate_properties": {"project_id", "acquisition_price", "ina_document_reference"},
+        "vehicle_profiles": {"equipment_id", "model_year"},
+        "personal_tasks": {"recurrence", "linked_entity_id"},
+        "notification_preferences": {"user_id", "reminder_days"},
+        "fund_restrictions": {"owner_type", "owner_name"},
+        "users": {"root_pin_hash", "root_totp_enabled"},
+        "sessions": {"root_authorized_until"},
+        "root_security_events": {"user_id", "action"},
+        "root_passkey_credentials": {"user_id", "public_key"},
+        "root_passkey_challenges": {"user_id", "expires_at"},
+    }
+    columns = existing_columns(connection)
+    if any(not names <= set(columns.get(table, [])) for table, names in required.items()):
+        raise RuntimeError("SignatureSchemaIncomplete")
+
+
+def signature_upgrade(connection):
+    """Upgrade only the verified agenda revision to the reviewed SIGNATURE head."""
+    if current_task_revision(connection) != CURRENT_TARGET:
+        raise RuntimeError("SignatureSourceRevisionChanged")
+    cfg = migration_config(connection)
+    if ScriptDirectory.from_config(cfg).get_current_head() != SIGNATURE_TARGET:
+        raise RuntimeError("UnexpectedSignatureHead")
+    integrity(connection)
+    columns = existing_columns(connection)
+    before = projected_fingerprint(connection, columns)
+    command.upgrade(cfg, SIGNATURE_TARGET)
+    signature_schema(connection)
+    if projected_fingerprint(connection, columns) != before:
+        raise RuntimeError("SignatureUpgradeChangedExistingRows")
+    integrity(connection)
+    return SIGNATURE_TARGET
+
+
+def rehearse_signature_upgrade(engine):
+    with engine.connect() as connection:
+        with connection.begin() as transaction:
+            head = signature_upgrade(connection)
+            transaction.rollback()
+    return head
+
+
+def change_signature_source(engine, *, expected_host_digest, expected_database):
+    with engine.connect().execution_options(isolation_level="SERIALIZABLE") as connection:
+        with connection.begin():
+            connection.execute(text("SET LOCAL lock_timeout='5s'"))
+            connection.execute(text("SET LOCAL statement_timeout='60s'"))
+            connection.execute(text("SELECT pg_advisory_xact_lock(73470014)"))
+            if source_identity(connection.engine.url) != (expected_host_digest, expected_database):
+                raise RuntimeError("ProductionDatabaseIdentityChanged")
+            for name in business_tables(connection):
+                quoted = connection.dialect.identifier_preparer.quote_identifier(name)
+                connection.execute(text(f"LOCK TABLE public.{quoted} IN SHARE ROW EXCLUSIVE MODE"))
+            return signature_upgrade(connection)
+
+
 def migration_config(connection):
     cfg = Config(str(Path(__file__).parent / "alembic.ini"))
     cfg.set_main_option("script_location", str(Path(__file__).parent / "alembic"))
@@ -247,8 +340,8 @@ def rehearse_current_upgrade(engine):
     """Verify the repository head and preserve restored rows in a disposable DB."""
     with engine.connect() as connection:
         with connection.begin() as transaction:
-            names = business_tables(connection)
-            before = fingerprint(connection, names=names)
+            columns = existing_columns(connection)
+            before = projected_fingerprint(connection, columns)
             cfg = migration_config(connection)
             head = ScriptDirectory.from_config(cfg).get_current_head()
             if head is None:
@@ -257,7 +350,7 @@ def rehearse_current_upgrade(engine):
             actual = connection.execute(text("SELECT version_num FROM alembic_version")).scalars().all()
             if actual != [head]:
                 raise RuntimeError("CurrentUpgradeRevisionMismatch")
-            if fingerprint(connection, names=names) != before:
+            if projected_fingerprint(connection, columns) != before:
                 raise RuntimeError("CurrentUpgradeChangedRows")
             integrity(connection)
             transaction.rollback()
@@ -524,7 +617,7 @@ def verify_backup(operation, *, source=None, source_revision=None):
             with local.connect() as connection:
                 connection.execute(text("SET TRANSACTION READ ONLY"))
                 restored_revision = (current_task_revision(connection)
-                                     if operation == "current-migrate" else revision(connection))
+                                     if operation in {"current-migrate", "signature-migrate"} else revision(connection))
                 checks = integrity(connection)
             if source_revision is not None and restored_revision != source_revision and not (
                 restored_revision == PARENT and source_revision == TARGET
@@ -532,8 +625,9 @@ def verify_backup(operation, *, source=None, source_revision=None):
                 raise RuntimeError("BackupRevisionMismatch")
             publish(stage="rehearsing_schema", restoreVerified=True,
                     restoredRevision=restored_revision, **checks)
-            if operation == "current-migrate":
-                head = rehearse_personal_tasks_upgrade(local)
+            if operation in {"current-migrate", "signature-migrate"}:
+                head = (rehearse_signature_upgrade(local) if operation == "signature-migrate"
+                        else rehearse_personal_tasks_upgrade(local))
                 publish(stage="current_upgrade_rehearsed", currentUpgradeVerified=True,
                         currentUpgradeRevision=head, rowIntegrityVerified=True)
                 return
@@ -649,12 +743,13 @@ def recover():
     if operation in {"offsite", "offsite-copy"}:
         verify_backup(operation)
         return
-    if operation in {"current-preflight", "current-migrate"}:
+    if operation in {"current-preflight", "current-migrate", "signature-migrate"}:
+        signature = operation == "signature-migrate"
         approved_sha = os.environ.get("S4P_APPROVED_MAIN_SHA", "")
-        if operation == "current-migrate" and (
+        if operation in {"current-migrate", "signature-migrate"} and (
             len(approved_sha) != 40
             or approved_sha != os.environ.get("RENDER_GIT_COMMIT")
-            or os.environ.get("S4P_APPROVE_SCHEMA_CHANGE") != CURRENT_TARGET
+            or os.environ.get("S4P_APPROVE_SCHEMA_CHANGE") != (SIGNATURE_TARGET if signature else CURRENT_TARGET)
         ):
             raise RuntimeError("ExplicitCurrentRevisionAndSHAAcceptanceRequired")
         from app.core.config import get_settings
@@ -689,8 +784,10 @@ def recover():
             if operation == "current-preflight":
                 publish(status="success", stage="complete", operation=operation)
                 return
-            if source_revision != CURRENT_PARENT:
+            if source_revision != (CURRENT_TARGET if signature else CURRENT_PARENT):
                 raise RuntimeError("CurrentMigrationSourceRevisionChanged")
+            if signature and source_mode != "aiven":
+                raise RuntimeError("SignatureRequiresExplicitAivenSource")
             if (os.environ.get("S4P_EXPECTED_PRODUCTION_HOST_SHA256") != host_digest
                     or os.environ.get("S4P_EXPECTED_PRODUCTION_DATABASE") != database):
                 raise RuntimeError("ExplicitProductionIdentityAcceptanceRequired")
@@ -705,14 +802,15 @@ def recover():
                 publish(stage="taking_current_schema_backup")
                 create_encrypted_backup(force=True)
             verify_backup(operation, source=source, source_revision=source_revision)
-            destination = change_current_source(
+            change = change_signature_source if signature else change_current_source
+            destination = change(
                 source,
                 expected_host_digest=host_digest,
                 expected_database=database,
             )
             publish(status="success", stage="complete", operation=operation,
                     sourceRevision=destination, sourceRowsPreserved=True,
-                    personalTasksSchemaVerified=True)
+                    personalTasksSchemaVerified=True, signatureSchemaVerified=signature)
         finally:
             source.dispose()
         return

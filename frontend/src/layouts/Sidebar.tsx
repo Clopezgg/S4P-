@@ -3,11 +3,12 @@ import { NavLink, useLocation } from 'react-router-dom'
 import { filterNavGroups } from '../app/navigation'
 import { Icon } from '../design-system'
 import { useAuth } from '../features/auth/auth-context'
+import { useModuleVisibility } from '../hooks/useModuleVisibility'
 
 export function Sidebar() {
   const { user } = useAuth()
   const { pathname } = useLocation()
-  const groups = filterNavGroups(user?.permissions)
+  const groups = filterNavGroups(user?.permissions, useModuleVisibility())
   return (
     <aside className="nx-sidebar">
       <div className="nx-sidebar__brand" aria-label="S4P Enterprise Platform">

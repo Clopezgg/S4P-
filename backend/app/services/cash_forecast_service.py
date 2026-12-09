@@ -113,8 +113,21 @@ def _ar_inflows_by_due(db: Session, company_id, currency) -> list[tuple[date, De
     return events
 
 
-def forecast(db: Session, *, company_id, as_of: date | None = None, currency_code: str | None = None, weeks: int = 13) -> CashForecast:
+def forecast(
+    db: Session,
+    *,
+    company_id,
+    as_of: date | None = None,
+    currency_code: str | None = None,
+    weeks: int = 13,
+    horizon_days: int | None = None,
+) -> CashForecast:
     as_of = as_of or business_today()
+    if horizon_days is not None:
+        if not 1 <= horizon_days <= 365:
+            raise ValueError("El horizonte debe estar entre 1 y 365 días")
+        weeks = (horizon_days + 6) // 7
+    forecast_end = as_of + timedelta(days=(horizon_days or weeks * 7) - 1)
 
     company = db.get(Company, company_id)
     if company is None or not company.functional_currency_code:
@@ -139,7 +152,7 @@ def forecast(db: Session, *, company_id, as_of: date | None = None, currency_cod
 
     for i in range(weeks):
         w_start = as_of + timedelta(days=i * 7)
-        w_end = w_start + timedelta(days=6)
+        w_end = min(w_start + timedelta(days=6), forecast_end)
         # Semana 0: incluye todo lo vencido antes de hoy (backlog) + esta semana.
         lower = date.min if i == 0 else w_start
         inflows = sum(

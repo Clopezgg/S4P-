@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Integer, String
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -30,3 +30,18 @@ class Notification(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     entity_type: Mapped[str | None] = mapped_column(String(100), nullable=True)
     entity_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class NotificationPreference(TimestampMixin, Base):
+    __tablename__ = "notification_preferences"
+    __table_args__ = (
+        CheckConstraint("reminder_days BETWEEN 0 AND 90", name="ck_notification_preferences_days"),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    in_app_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    task_reminders_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    obligation_reminders_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    reminder_days: Mapped[int] = mapped_column(Integer, nullable=False, default=7)

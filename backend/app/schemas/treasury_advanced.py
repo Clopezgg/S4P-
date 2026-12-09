@@ -36,4 +36,5 @@ class TreasuryAvailabilityResponse(CamelModel):
     treasury_account_id: uuid.UUID
     balance: Decimal
     reserved_amount: Decimal
+    third_party_amount: Decimal
     available_amount: Decimal

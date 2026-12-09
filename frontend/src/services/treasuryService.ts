@@ -114,6 +114,8 @@ export interface FundRestriction {
   restrictedForProjectId: string | null
   amount: number
   description: string
+  ownerType: 'OWNED' | 'THIRD_PARTY'
+  ownerName: string | null
   active: boolean
 }
 
@@ -121,6 +123,7 @@ export interface TreasuryAvailability {
   treasuryAccountId: string
   balance: number
   reservedAmount: number
+  thirdPartyAmount: number
   availableAmount: number
 }
 
@@ -142,9 +145,10 @@ type BankStatementWire = Omit<BankStatement, 'openingBalance' | 'closingBalance'
 }
 type BankStatementLineWire = Omit<BankStatementLine, 'amount'> & { amount: number | string }
 type FundRestrictionWire = Omit<FundRestriction, 'amount'> & { amount: number | string }
-type TreasuryAvailabilityWire = Omit<TreasuryAvailability, 'balance' | 'reservedAmount' | 'availableAmount'> & {
+type TreasuryAvailabilityWire = Omit<TreasuryAvailability, 'balance' | 'reservedAmount' | 'thirdPartyAmount' | 'availableAmount'> & {
   balance: number | string
   reservedAmount: number | string
+  thirdPartyAmount: number | string
   availableAmount: number | string
 }
 
@@ -199,6 +203,12 @@ export const treasuryService = {
     (await apiFetch<RemittanceWire[]>(
       `/treasury/remittances?companyId=${encodeURIComponent(companyId)}&offset=${offset}&limit=${limit}`,
     )).map(normalizeRemittance),
+  editRemittance: async (id: string, payload: {
+    sender: string; provider: string | null; channel: string | null; reference: string | null;
+    notes: string | null; reason: string; originalAmount?: string; remittanceDate?: string; treasuryAccountId?: string
+  }) => normalizeRemittance(await apiFetch<RemittanceWire>(`/treasury/remittances/${id}`, { method: 'PATCH', body: JSON.stringify(payload) })),
+  confirmRemittance: async (id: string, payload: { collectionDate: string; collectionReference: string; confirmed: true }) =>
+    normalizeRemittance(await apiFetch<RemittanceWire>(`/treasury/remittances/${id}/confirm`, { method: 'POST', body: JSON.stringify(payload) })),
   createRemittance: (payload: CreateRemittancePayload, idempotencyKey: string) =>
     apiFetch<Remittance>('/treasury/remittances', {
       method: 'POST',
@@ -261,13 +271,13 @@ export const treasuryService = {
   // es treasuryAccountId — NO companyId.
   listFundRestrictions: async (treasuryAccountId: string) =>
     (await apiFetch<FundRestrictionWire[]>(`/treasury/fund-restrictions?treasuryAccountId=${encodeURIComponent(treasuryAccountId)}`)).map(normalizeRestriction),
-  createFundRestriction: async (payload: { treasuryAccountId: string; restrictedForProjectId?: string | null; amount: string; description: string }) =>
+  createFundRestriction: async (payload: { treasuryAccountId: string; restrictedForProjectId?: string | null; amount: string; description: string; ownerType: 'OWNED' | 'THIRD_PARTY'; ownerName?: string | null }) =>
     normalizeRestriction(await apiFetch<FundRestrictionWire>('/treasury/fund-restrictions', { method: 'POST', body: JSON.stringify(payload) })),
   releaseFundRestriction: async (restrictionId: string) =>
     normalizeRestriction(await apiFetch<FundRestrictionWire>(`/treasury/fund-restrictions/${restrictionId}/release`, { method: 'POST' })),
   getAvailability: async (treasuryAccountId: string, projectId?: string) => {
     const suffix = projectId ? `?projectId=${encodeURIComponent(projectId)}` : ''
     const item = await apiFetch<TreasuryAvailabilityWire>(`/treasury/accounts/${treasuryAccountId}/availability${suffix}`)
-    return { ...item, balance: Number(item.balance), reservedAmount: Number(item.reservedAmount), availableAmount: Number(item.availableAmount) }
+    return { ...item, balance: Number(item.balance), reservedAmount: Number(item.reservedAmount), thirdPartyAmount: Number(item.thirdPartyAmount), availableAmount: Number(item.availableAmount) }
   },
 }

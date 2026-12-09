@@ -45,6 +45,7 @@ export const navGroups: NavGroup[] = [
       { path: '/finanzas/cuentas-por-pagar', label: 'Cuentas por pagar', icon: 'card', requiredAny: read('ap.supplier_invoice:read') },
       { path: '/finanzas/cuentas-por-cobrar', label: 'Cuentas por cobrar', icon: 'receipt', requiredAny: read('ar.customer_invoice:read') },
       { path: '/finanzas/activos', label: 'Activos', icon: 'tag', requiredAny: read('asset.fixed_asset:read') },
+      { path: '/finanzas/patrimonio-inmobiliario', label: 'Terrenos y patrimonio', icon: 'project', requiredAny: read('asset.fixed_asset:read') },
     ],
   },
   {
@@ -102,6 +103,7 @@ export const navGroups: NavGroup[] = [
       { path: '/recursos/equipos', label: 'Equipos', icon: 'equipment', requiredAny: read('equipment.equipment:read') },
       { path: '/recursos/combustible', label: 'Combustible', icon: 'fuel', requiredAny: read('equipment.fuel_log:read') },
       { path: '/recursos/mantenimiento', label: 'Mantenimiento', icon: 'tool', requiredAny: read('equipment.maintenance_order:read') },
+      { path: '/recursos/vehiculos', label: 'Vehículos', icon: 'equipment', requiredAny: read('equipment.equipment:read') },
     ],
   },
   {
@@ -113,6 +115,7 @@ export const navGroups: NavGroup[] = [
       { path: '/control/reportes', label: 'Reportes', icon: 'file', requiredAny: read('reports.general_ledger:read', 'reports.balance_sheet:read', 'reports.income_statement:read', 'reports.cash_flow:read', 'reports.trial_balance:read', 'reports.budget_vs_actual:read') },
       { path: '/control/auditoria', label: 'Auditoría', icon: 'search', requiredAny: read('audit.log:read') },
       { path: '/control/configuracion', label: 'Configuración', icon: 'settings', requiredAny: read('core.company:read', 'core.user:read') },
+      { path: '/control/intelligence', label: 'S4P Intelligence', icon: 'chart', requiredAny: read('intelligence.insight:read') },
     ],
   },
 ]
@@ -142,9 +145,9 @@ export const simpleNavGroups: NavGroup[] = [
 ]
 
 /** API histórica usada por el workstation SAP y sus reglas RBAC. */
-export function filterNavGroups(permissions: string[] | undefined): NavGroup[] {
+export function filterNavGroups(permissions: string[] | undefined, hiddenGroups: ReadonlySet<string> = new Set()): NavGroup[] {
   const grants = new Set(permissions ?? [])
-  return navGroups
+  return navGroups.filter(group => !hiddenGroups.has(group.key))
     .map(group => ({
       ...group,
       items: group.items.filter(
@@ -155,13 +158,13 @@ export function filterNavGroups(permissions: string[] | undefined): NavGroup[] {
 }
 
 /** Shell moderno: solo seis accesos cotidianos; opt-in para la navegación avanzada. */
-export function filterSimpleNavGroups(permissions: string[] | undefined, includeAdvanced = false): NavGroup[] {
+export function filterSimpleNavGroups(permissions: string[] | undefined, includeAdvanced = false, hiddenGroups: ReadonlySet<string> = new Set()): NavGroup[] {
   const grants = new Set(permissions ?? [])
   const primaryPaths = new Set(simpleNavGroups.flatMap(group => group.items.map(item => item.path)))
   const groups: NavGroup[] = includeAdvanced
     ? [
         ...simpleNavGroups,
-        ...navGroups.map(group => ({
+        ...navGroups.filter(group => !hiddenGroups.has(group.key)).map(group => ({
           ...group,
           key: 'advanced-' + group.key,
           label: 'Avanzado · ' + group.label,

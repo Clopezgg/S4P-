@@ -56,6 +56,14 @@ class FundRestriction(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "fund_restrictions"
     __table_args__ = (
         CheckConstraint("amount > 0", name="ck_fund_restrictions_amount_positive"),
+        CheckConstraint(
+            "owner_type IN ('OWNED','THIRD_PARTY')",
+            name="ck_fund_restrictions_owner_type",
+        ),
+        CheckConstraint(
+            "owner_type <> 'THIRD_PARTY' OR owner_name IS NOT NULL",
+            name="ck_fund_restrictions_third_party_owner",
+        ),
     )
 
     treasury_account_id: Mapped[uuid.UUID] = mapped_column(
@@ -66,6 +74,8 @@ class FundRestriction(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
     description: Mapped[str] = mapped_column(String(500), nullable=False)
+    owner_type: Mapped[str] = mapped_column(String(16), nullable=False, default="OWNED")
+    owner_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     active: Mapped[bool] = mapped_column(nullable=False, default=True)
 
 

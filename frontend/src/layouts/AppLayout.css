@@ -150,6 +150,15 @@
   min-height: 100dvh;
 }
 
+.nx-connectivity-banner {
+  padding: 0.65rem 1rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--nx-warning, #b45309) 35%, transparent);
+  background: color-mix(in srgb, var(--nx-warning, #b45309) 12%, var(--nx-surface, #fff));
+  color: var(--nx-text, #25231f);
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
 .nx-topbar {
   min-height: var(--nx-layout-topbar-min-height);
   display: flex;

@@ -1,6 +1,7 @@
 import { NavLink } from 'react-router-dom'
 import { Icon, type IconName } from '../design-system'
 import { useAuth } from '../features/auth/auth-context'
+import { useModuleVisibility } from '../hooks/useModuleVisibility'
 
 interface BottomNavProps {
   onOpenMore: () => void
@@ -13,6 +14,8 @@ interface BottomNavItem {
   icon: IconName
   requiredAny?: string[]
 }
+
+const moduleForPath = (path: string) => path.split('/')[1] || 'inicio'
 
 /** Candidatos para los 2 slots laterales de la navegación inferior móvil.
  * "Finanzas" y "Proyectos" son la composición aprobada (Opción 2); se
@@ -41,9 +44,10 @@ function Slot({ item }: { item: BottomNavItem }) {
 
 export function BottomNav({ onOpenMore, onQuickCreate }: BottomNavProps) {
   const { user } = useAuth()
+  const hiddenModules = useModuleVisibility()
   const grants = new Set(user?.permissions ?? [])
   const sides = CANDIDATES.filter(
-    (item) => !item.requiredAny || item.requiredAny.some((permission) => grants.has(permission)),
+    (item) => !hiddenModules.has(moduleForPath(item.path)) && (!item.requiredAny || item.requiredAny.some((permission) => grants.has(permission))),
   ).slice(0, 2)
 
   return (

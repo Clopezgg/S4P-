@@ -1,6 +1,13 @@
 import { apiFetch } from './httpClient'
 import type { NotificationEntry } from '../types/notification'
 
+export interface NotificationPreferences {
+  inAppEnabled: boolean
+  taskRemindersEnabled: boolean
+  obligationRemindersEnabled: boolean
+  reminderDays: number
+}
+
 export const notificationService = {
   list: (params: { unreadOnly?: boolean } = {}) => {
     const query = new URLSearchParams()
@@ -12,4 +19,8 @@ export const notificationService = {
     apiFetch<NotificationEntry>(`/notifications/${notificationId}/read`, {
       method: 'POST',
     }),
+  getPreferences: () => apiFetch<NotificationPreferences>('/notifications/preferences'),
+  updatePreferences: (payload: NotificationPreferences) => apiFetch<NotificationPreferences>('/notifications/preferences', {
+    method: 'PUT', body: JSON.stringify(payload),
+  }),
 }

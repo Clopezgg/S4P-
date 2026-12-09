@@ -48,7 +48,28 @@ class RemittanceCreateRequest(CamelModel):
     notes: str | None = None
 
 
+class RemittanceEditRequest(CamelModel):
+    sender: str = Field(min_length=1, max_length=255)
+    provider: str | None = Field(default=None, max_length=255)
+    channel: str | None = Field(default=None, max_length=64)
+    reference: str | None = Field(default=None, max_length=128)
+    notes: str | None = Field(default=None, max_length=1000)
+    original_amount: Decimal | None = Field(default=None, gt=0, max_digits=18, decimal_places=2)
+    remittance_date: date | None = None
+    treasury_account_id: uuid.UUID | None = None
+    reason: str = Field(min_length=5, max_length=500)
+
+
+class RemittanceConfirmRequest(CamelModel):
+    collection_date: date
+    collection_reference: str = Field(min_length=5, max_length=255)
+    confirmed: Literal[True]
+
+
 class RemittanceResponse(CamelModel):
+    accounting_status: str | None = None
+    accounting_effective_date: date | None = None
+    notes: str | None = None
     attributed_project_id: uuid.UUID | None = None
     id: uuid.UUID
     company_id: uuid.UUID
@@ -63,6 +84,25 @@ class RemittanceResponse(CamelModel):
     base_amount: Decimal
     remittance_date: date
     accounting_document_id: uuid.UUID
+
+
+class RemittanceStatusTotal(CamelModel):
+    currency_code: str
+    accounting_status: str
+    count: int
+    amount: Decimal
+
+
+class UndatedRemittanceReceipt(CamelModel):
+    document_id: uuid.UUID
+    title: str
+    currency_code: str = "HNL"
+    amount: Decimal
+
+
+class RemittanceOverviewResponse(CamelModel):
+    totals: list[RemittanceStatusTotal]
+    undated_receipts: list[UndatedRemittanceReceipt]
 
 
 class ExpensePaymentDetails(CamelModel):
@@ -202,6 +242,8 @@ class FundRestrictionCreateRequest(CamelModel):
     restricted_for_project_id: uuid.UUID | None = None
     amount: Decimal = Field(gt=0, max_digits=18, decimal_places=2)
     description: str
+    owner_type: Literal["OWNED", "THIRD_PARTY"] = "OWNED"
+    owner_name: str | None = Field(default=None, min_length=1, max_length=255)
 
 
 class FundRestrictionResponse(CamelModel):
@@ -210,6 +252,8 @@ class FundRestrictionResponse(CamelModel):
     restricted_for_project_id: uuid.UUID | None
     amount: Decimal
     description: str
+    owner_type: str
+    owner_name: str | None
     active: bool
 
 

@@ -2,11 +2,13 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { executiveWorkspaces } from './executiveWorkspaces'
 import { Icon } from '../../design-system'
+import { useModuleVisibility } from '../../hooks/useModuleVisibility'
 
 export function ExecutiveModuleDirectory({ permissions }: { permissions: string[] }) {
   const [search, setSearch] = useState('')
   const [advanced, setAdvanced] = useState(false)
-  const groups = useMemo(() => executiveWorkspaces(permissions, search, advanced), [permissions, search, advanced])
+  const hiddenModules = useModuleVisibility()
+  const groups = useMemo(() => executiveWorkspaces(permissions, search, advanced, hiddenModules), [permissions, search, advanced, hiddenModules])
   return (
     <section className="s4p-executive" aria-labelledby="s4p-executive-title">
       <header className="s4p-executive__head">

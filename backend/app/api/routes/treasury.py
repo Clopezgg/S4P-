@@ -1,5 +1,6 @@
 import re
 import uuid
+from decimal import Decimal, InvalidOperation
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
 from sqlalchemy import func, or_, select
@@ -7,10 +8,18 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user_id, get_db
 from app.api.deps_correlation import get_correlation_id
-from app.domain.errors import InvalidFinancialReferenceError, VoucherNotOutflowError
-from app.models.accounting import AccountingDocument
+from app.core.business_time import business_today
+from app.domain.errors import (
+    InvalidFinancialReferenceError,
+    NotAuthorizedError,
+    VoucherNotOutflowError,
+)
+from app.models.accounting import AccountingDocument, JournalLine
+from app.models.audit import AuditLog
+from app.models.chart_of_accounts import Account
 from app.models.company import Company
 from app.models.crm import Customer
+from app.models.document import Document
 from app.models.evidence import Evidence
 from app.models.supplier import Supplier
 from app.models.treasury import (
@@ -37,18 +46,24 @@ from app.schemas.treasury import (
     HistoricalBeneficiaryBatchRequest,
     HistoricalPaymentDetailsRequest,
     ReconciliationMatchRequest,
+    RemittanceConfirmRequest,
     RemittanceCreateRequest,
+    RemittanceEditRequest,
+    RemittanceOverviewResponse,
     RemittanceResponse,
+    RemittanceStatusTotal,
     TreasuryAccountCreateRequest,
     TreasuryAccountResponse,
     TreasuryDirectionResponse,
     TreasuryTransferCreateRequest,
     TreasuryTransferResponse,
+    UndatedRemittanceReceipt,
     VoucherCandidateResponse,
 )
 from app.services import (
     audit_service,
     idempotency_service,
+    posting_service,
     treasury_direction_service,
     treasury_service,
     voucher_service,
@@ -58,6 +73,7 @@ from app.services.permission_service import (
     assert_company_access,
     assert_project_access,
     require_permission,
+    user_has_permission,
 )
 
 router = APIRouter(prefix="/treasury", tags=["treasury"])
@@ -181,7 +197,206 @@ def list_remittances(
         .limit(limit)
         .all()
     )
-    return [RemittanceResponse.model_validate(row, from_attributes=True) for row in rows]
+    statuses = {doc_id: (state, effective_date) for doc_id, state, effective_date in db.execute(select(
+        AccountingDocument.id, AccountingDocument.status, AccountingDocument.effective_date
+    ).where(
+        AccountingDocument.company_id == company_id,
+        AccountingDocument.id.in_([row.accounting_document_id for row in rows]),
+    )).all()}
+    return [RemittanceResponse.model_validate(row, from_attributes=True).model_copy(
+        update={"accounting_status": statuses.get(row.accounting_document_id, (None, None))[0],
+                "accounting_effective_date": statuses.get(row.accounting_document_id, (None, None))[1]
+                if statuses.get(row.accounting_document_id, (None, None))[0] == "POSTED" else None}
+    ) for row in rows]
+
+
+@router.get("/remittances/overview", response_model=RemittanceOverviewResponse)
+def remittance_overview(
+    company_id: uuid.UUID = Query(alias="companyId"),
+    db: Session = Depends(get_db),
+    user=Depends(require_permission("treasury.remittance", "read")),
+) -> RemittanceOverviewResponse:
+    """All-history documentary totals, not income recognition or bank balance."""
+    assert_company_access(
+        db, user_id=user.id, resource="treasury.remittance", action="read", company_id=company_id
+    )
+    query = select(
+        Remittance.currency_code, AccountingDocument.status, func.count(Remittance.id),
+        func.sum(Remittance.original_amount),
+    ).join(
+        AccountingDocument, AccountingDocument.id == Remittance.accounting_document_id
+    ).where(
+        Remittance.company_id == company_id, AccountingDocument.company_id == company_id
+    )
+    allowed = accessible_project_ids(db, user_id=user.id, resource="project", action="read")
+    if allowed is not None:
+        query = query.where(or_(
+            Remittance.attributed_project_id.is_(None), Remittance.attributed_project_id.in_(allowed)
+        ))
+    totals = [
+        RemittanceStatusTotal(currency_code=currency, accounting_status=state, count=count, amount=amount)
+        for currency, state, count, amount in db.execute(query.group_by(
+            Remittance.currency_code, AccountingDocument.status
+        )).all()
+    ]
+    undated = []
+    if user_has_permission(db, user_id=user.id, resource="document.document", action="read"):
+        try:
+            assert_company_access(
+                db, user_id=user.id, resource="document.document", action="read", company_id=company_id
+            )
+        except NotAuthorizedError:
+            pass
+        else:
+            records = db.execute(select(Document, AuditLog).join(
+                AuditLog, AuditLog.entity_id == Document.id
+            ).where(
+                Document.company_id == company_id, Document.project_id.is_(None),
+                Document.status == "ACTIVE", AuditLog.company_id == company_id,
+                AuditLog.entity_type == "document", AuditLog.action == "IMPORT_HISTORICAL",
+            ).order_by(AuditLog.created_at.desc(), AuditLog.id.desc())).all()
+            seen = set()
+            for document, event in records:
+                details = event.after or {}
+                if document.id in seen or details.get("dateConfirmed") is not False:
+                    continue
+                try:
+                    amount = Decimal(str(details["amountHNL"]))
+                except (KeyError, InvalidOperation):
+                    continue
+                if not amount.is_finite() or amount <= 0:
+                    continue
+                seen.add(document.id)
+                undated.append(UndatedRemittanceReceipt(
+                    document_id=document.id, title=document.title, amount=amount
+                ))
+    return RemittanceOverviewResponse(totals=totals, undated_receipts=undated)
+
+
+@router.patch("/remittances/{remittance_id}", response_model=RemittanceResponse)
+def edit_remittance(
+    remittance_id: uuid.UUID,
+    payload: RemittanceEditRequest,
+    db: Session = Depends(get_db),
+    user=Depends(require_permission("treasury.remittance", "create")),
+    correlation_id: str = Depends(get_correlation_id),
+) -> RemittanceResponse:
+    row = db.scalar(select(Remittance).where(Remittance.id == remittance_id).with_for_update())
+    if row is None:
+        raise HTTPException(status_code=404, detail="Remesa no encontrada")
+    assert_company_access(db, user_id=user.id, resource="treasury.remittance",
+                          action="create", company_id=row.company_id)
+    if row.attributed_project_id:
+        assert_project_access(db, user_id=user.id, resource="project", action="read",
+                              project_id=row.attributed_project_id)
+    doc = db.scalar(select(AccountingDocument).where(
+        AccountingDocument.id == row.accounting_document_id,
+        AccountingDocument.company_id == row.company_id,
+    ).with_for_update())
+    if doc is None or doc.status not in ("DRAFT", "POSTED"):
+        raise HTTPException(status_code=409, detail="El documento no admite edición")
+    before = RemittanceResponse.model_validate(row, from_attributes=True).model_dump(mode="json")
+    if not payload.sender.strip() or not payload.reason.strip():
+        raise HTTPException(status_code=422, detail="Remitente y motivo requeridos")
+    if payload.reference and db.scalar(select(Remittance.id).where(
+        Remittance.company_id == row.company_id, Remittance.id != row.id,
+        Remittance.reference == payload.reference,
+    )):
+        raise HTTPException(status_code=409, detail="Referencia ya registrada")
+    if doc.status == "POSTED":
+        if (payload.original_amount is not None or payload.remittance_date is not None
+                or payload.treasury_account_id is not None):
+            raise HTTPException(status_code=409, detail="Corrige importe, fecha o cuenta mediante reverso y nuevo registro")
+        if payload.sender != row.sender:
+            raise HTTPException(status_code=409, detail="El remitente contabilizado requiere corrección mediante reverso")
+    else:
+        if db.scalar(select(JournalLine.id).where(JournalLine.accounting_document_id == doc.id).limit(1)):
+            raise HTTPException(status_code=409, detail="El borrador tiene líneas contables; requiere corrección contable")
+        if payload.treasury_account_id is not None:
+            account = db.get(TreasuryAccount, payload.treasury_account_id)
+            if (account is None or account.company_id != row.company_id
+                    or account.status != "ACTIVE" or account.currency_code != row.currency_code
+                    or account.gl_account_id == row.counter_account_id):
+                raise HTTPException(status_code=422, detail="Cuenta receptora incompatible")
+            row.treasury_account_id = account.id
+        if payload.original_amount is not None:
+            row.original_amount = payload.original_amount
+            row.base_amount = (row.original_amount * row.fx_rate).quantize(Decimal("0.01"))
+        if payload.remittance_date is not None:
+            row.remittance_date = payload.remittance_date
+            doc.effective_date = payload.remittance_date
+        row.sender = payload.sender.strip()
+        doc.description = f"Remesa pendiente de conciliación: {row.sender}"
+    row.provider = payload.provider
+    row.channel = payload.channel
+    row.reference = payload.reference
+    row.notes = payload.notes
+    db.flush()
+    response = RemittanceResponse.model_validate(row, from_attributes=True).model_copy(
+        update={"accounting_status": doc.status}
+    )
+    audit_service.record(db, actor_user_id=user.id, action="treasury.remittance.edit",
+                         entity_type="treasury.remittance", entity_id=row.id,
+                         company_id=row.company_id, project_id=row.attributed_project_id,
+                         before=before, after={**response.model_dump(mode="json"), "reason": payload.reason},
+                         correlation_id=correlation_id)
+    db.commit()
+    return response
+
+
+@router.post("/remittances/{remittance_id}/confirm", response_model=RemittanceResponse)
+def confirm_remittance(
+    remittance_id: uuid.UUID,
+    payload: RemittanceConfirmRequest,
+    db: Session = Depends(get_db),
+    user=Depends(require_permission("treasury.remittance", "create")),
+    correlation_id: str = Depends(get_correlation_id),
+) -> RemittanceResponse:
+    row = db.scalar(select(Remittance).where(Remittance.id == remittance_id).with_for_update())
+    if row is None:
+        raise HTTPException(status_code=404, detail="Remesa no encontrada")
+    assert_company_access(db, user_id=user.id, resource="treasury.remittance",
+                          action="create", company_id=row.company_id)
+    if row.attributed_project_id:
+        assert_project_access(db, user_id=user.id, resource="project", action="read",
+                              project_id=row.attributed_project_id)
+    doc = db.scalar(select(AccountingDocument).where(
+        AccountingDocument.id == row.accounting_document_id,
+        AccountingDocument.company_id == row.company_id,
+    ).with_for_update())
+    if doc is None or doc.status != "DRAFT":
+        raise HTTPException(status_code=409, detail="La remesa ya no está pendiente de confirmar")
+    if payload.collection_date > business_today() or not payload.collection_reference.strip():
+        raise HTTPException(status_code=422, detail="Indica fecha real de cobro y constancia de recepción")
+    account = db.get(TreasuryAccount, row.treasury_account_id)
+    counter = db.get(Account, row.counter_account_id)
+    if (account is None or account.company_id != row.company_id or account.status != "ACTIVE"
+            or account.currency_code != row.currency_code or counter is None or not counter.is_postable
+            or counter.account_type not in {"LIABILITY", "EQUITY", "REVENUE"}
+            or counter.id == account.gl_account_id or row.original_amount <= 0 or row.fx_rate != 1
+            or row.base_amount != row.original_amount or doc.currency_code != row.currency_code):
+        raise HTTPException(status_code=422, detail="Revisa la cuenta receptora y clasificación de la remesa")
+    posted = posting_service.post_existing_remittance_draft(
+        db, document_id=doc.id, company_id=row.company_id, remittance_id=row.id,
+        effective_date=payload.collection_date,
+        lines=[
+            posting_service.JournalLineInput(account_id=account.gl_account_id,
+                                            debit_amount=row.original_amount, description="Cobro de remesa confirmado"),
+            posting_service.JournalLineInput(account_id=row.counter_account_id,
+                                            credit_amount=row.original_amount, description="Cobro de remesa confirmado"),
+        ],
+    )
+    audit_service.record(
+        db, actor_user_id=user.id, action="treasury.remittance.confirm", entity_type="treasury.remittance",
+        entity_id=row.id, company_id=row.company_id, project_id=row.attributed_project_id,
+        before={"status": "DRAFT"}, after={"status": "POSTED", "amount": str(row.original_amount),
+            "collectionDate": payload.collection_date.isoformat(), "collectionReference": payload.collection_reference.strip()},
+        correlation_id=correlation_id,
+    )
+    db.commit()
+    return RemittanceResponse.model_validate(row, from_attributes=True).model_copy(
+        update={"accounting_status": posted.status, "accounting_effective_date": posted.effective_date}
+    )
 
 
 @router.post("/remittances", response_model=RemittanceResponse, status_code=201)
@@ -244,7 +459,9 @@ def create_remittance(
             },
             correlation_id=correlation_id,
         )
-        response = RemittanceResponse.model_validate(remittance, from_attributes=True)
+        response = RemittanceResponse.model_validate(remittance, from_attributes=True).model_copy(
+            update={"accounting_status": "POSTED"}
+        )
         if outcome is not None:
             idempotency_service.complete(
                 db,
@@ -844,6 +1061,8 @@ def create_fund_restriction(
             restricted_for_project_id=payload.restricted_for_project_id,
             amount=payload.amount,
             description=payload.description,
+            owner_type=payload.owner_type,
+            owner_name=payload.owner_name,
             commit=False,
         )
         audit_service.record(
@@ -855,7 +1074,11 @@ def create_fund_restriction(
             company_id=account.company_id,
             project_id=restriction.restricted_for_project_id,
             before=None,
-            after={"amount": str(restriction.amount)},
+            after={
+                "amount": str(restriction.amount),
+                "ownerType": restriction.owner_type,
+                "ownerName": restriction.owner_name,
+            },
             correlation_id=correlation_id,
         )
         db.commit()

@@ -33,7 +33,8 @@ from app.models.fiscal import FiscalPeriod, FiscalYear
 from app.models.idempotency import IdempotencyRecord
 from app.models.inventory import PhysicalCount, PhysicalCountLine, StockLedgerEntry
 from app.models.item import Item
-from app.models.notification import Notification
+from app.models.module_configuration import ModuleConfiguration
+from app.models.notification import Notification, NotificationPreference
 from app.models.number_sequence import NumberSequence
 from app.models.obligation import (
     ObligationPlan,
@@ -67,9 +68,12 @@ from app.models.project import Project
 from app.models.project_setup import ProjectSetupRun
 from app.models.quality import CorrectiveAction, NonConformance, QualityInspection
 from app.models.rate_limit import RateLimitBucket as RateLimitBucket
+from app.models.real_estate import RealEstateProperty
 from app.models.resource_posting import ResourcePostingConfig
 from app.models.rfi import RequestForInformation
 from app.models.role import Role
+from app.models.root_passkey import RootPasskeyChallenge, RootPasskeyCredential
+from app.models.root_security import RootSecurityEvent
 from app.models.safety import SafetyIncident, SafetyObservation
 from app.models.session import Session
 from app.models.site_report import DailySiteReport, DailySiteReportPhoto
@@ -91,6 +95,7 @@ from app.models.user import User
 from app.models.user_context import UserContext
 from app.models.user_preference import UserPreference
 from app.models.user_role import UserRole
+from app.models.vehicle import VehicleProfile
 from app.models.voucher_issuance import VoucherIssuance
 from app.models.voucher_verification import VoucherVerification
 from app.models.warehouse import Warehouse
@@ -151,8 +156,10 @@ __all__ = [
     "MaintenanceOrder",
     "MaintenancePlan",
     "Milestone",
+    "ModuleConfiguration",
     "NonConformance",
     "Notification",
+    "NotificationPreference",
     "ObligationPlan",
     "ObligationSettlement",
     "ObligationSettlementReversal",
@@ -173,12 +180,16 @@ __all__ = [
     "QualityInspection",
     "Quotation",
     "ReconciliationMatch",
+    "RealEstateProperty",
     "Remittance",
     "RequestForInformation",
     "RequestForQuotation",
     "ResourcePostingConfig",
+    "RootPasskeyChallenge",
+    "RootPasskeyCredential",
     "RfqSupplier",
     "Role",
+    "RootSecurityEvent",
     "SafetyIncident",
     "SafetyObservation",
     "SalesContract",
@@ -208,6 +219,7 @@ __all__ = [
     "UserPreference",
     "VoucherIssuance",
     "VoucherVerification",
+    "VehicleProfile",
     "Warehouse",
     "WBSNode",
     "Worker",

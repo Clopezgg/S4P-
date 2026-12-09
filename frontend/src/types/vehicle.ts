@@ -1,0 +1,1 @@
+export interface VehicleProfile { id: string; companyId: string; equipmentId: string; make: string; model: string; modelYear: number; vin: string | null; ownerName: string | null; commercialValue: string | null; currencyCode: string; insuranceNotes: string | null }

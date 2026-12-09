@@ -4,9 +4,10 @@ Revision ID: 742fbe13c921
 Revises: 9083ca4ebf44
 Create Date: 2026-11-21
 """
-from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
+
+from alembic import op
 
 revision = "742fbe13c921"
 down_revision = "9083ca4ebf44"

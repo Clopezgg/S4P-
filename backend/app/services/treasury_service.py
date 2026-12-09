@@ -183,6 +183,8 @@ def register_remittance(
     treasury_account = db.get(TreasuryAccount, treasury_account_id)
     if treasury_account is None:
         raise ValueError(f"TreasuryAccount {treasury_account_id} no existe")
+    if treasury_account.status != "ACTIVE":
+        raise InvalidFinancialReferenceError("La cuenta de Tesorería no está activa")
     if treasury_account.company_id != company_id:
         raise InvalidFinancialReferenceError(
             "treasury_account_id debe pertenecer a la compañía de la remesa"
@@ -422,6 +424,8 @@ def register_general_expense(
     treasury_account = db.scalar(select(TreasuryAccount).where(TreasuryAccount.id == treasury_account_id).with_for_update())
     if treasury_account is None:
         raise ValueError(f"TreasuryAccount {treasury_account_id} no existe")
+    if treasury_account.status != "ACTIVE":
+        raise InvalidFinancialReferenceError("La cuenta de Tesorería no está activa")
     if treasury_account.company_id != company_id:
         raise InvalidFinancialReferenceError(
             "treasury_account_id debe pertenecer a la compañía del gasto"
@@ -512,6 +516,8 @@ def register_transfer(
     destination = db.get(TreasuryAccount, destination_treasury_account_id)
     if source is None or destination is None:
         raise ValueError("Cuenta de tesorería origen/destino no existe")
+    if source.status != "ACTIVE" or destination.status != "ACTIVE":
+        raise InvalidFinancialReferenceError("Selecciona cuentas de Tesorería activas")
     if source.company_id != company_id or destination.company_id != company_id:
         raise InvalidFinancialReferenceError(
             "Las cuentas origen y destino deben pertenecer a la compañía de la transferencia"
@@ -865,12 +871,21 @@ def create_fund_restriction(
     restricted_for_project_id: uuid.UUID | None,
     amount: Decimal,
     description: str,
+    owner_type: str = "OWNED",
+    owner_name: str | None = None,
     commit: bool = True,
 ) -> FundRestriction:
     """IMPORTANTE: esto nunca transfiere la propiedad del dinero al
     proyecto -- Treasury sigue siendo el dueño (CLAUDE.md §7)."""
     if amount <= 0:
         raise InvalidFinancialReferenceError("La restricción requiere amount > 0")
+    if owner_type not in {"OWNED", "THIRD_PARTY"}:
+        raise InvalidFinancialReferenceError("owner_type inválido")
+    normalized_owner = owner_name.strip() if owner_name else None
+    if owner_type == "THIRD_PARTY" and not normalized_owner:
+        raise InvalidFinancialReferenceError(
+            "Los fondos de terceros requieren identificar a su propietario"
+        )
     treasury_account = db.get(TreasuryAccount, treasury_account_id)
     if treasury_account is None:
         raise InvalidFinancialReferenceError("treasury_account_id no existe")
@@ -884,6 +899,8 @@ def create_fund_restriction(
         restricted_for_project_id=restricted_for_project_id,
         amount=amount,
         description=description,
+        owner_type=owner_type,
+        owner_name=normalized_owner,
     )
     db.add(restriction)
     if commit:

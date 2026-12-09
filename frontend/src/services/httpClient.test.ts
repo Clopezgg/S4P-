@@ -25,6 +25,24 @@ describe('httpClient', () => {
     expect(new Headers(vi.mocked(fetch).mock.calls[0]?.[1]?.headers).has('X-Nexora-Edit-Access')).toBe(false)
   })
 
+  it.each(['POST', 'PUT', 'PATCH', 'DELETE'])('never queues or sends an offline %s mutation', async (method) => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(apiFetch('/treasury/financial-command', { method })).rejects.toMatchObject({
+      status: 0,
+      code: 'OFFLINE_MUTATION_BLOCKED',
+    })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('still permits an offline read so the browser can use normal network/cache behavior', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 200 })))
+    await expect(apiFetch('/dashboard/summary')).resolves.toEqual({})
+  })
+
   it('dispatches nexora:session-expired on a 401 from a data endpoint', async () => {
     vi.stubGlobal(
       'fetch',

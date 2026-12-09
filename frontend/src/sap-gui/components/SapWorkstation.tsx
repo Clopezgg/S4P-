@@ -33,6 +33,7 @@ import { QuickCreate } from '../../layouts/QuickCreate';
 import { MobileCompanyPicker } from '../../layouts/MobileCompanyPicker';
 import { displayUserName } from '../../utils/identityLabels';
 import '../../sap-gui/tokens/sap-gui-tokens.css';
+import { useModuleVisibility } from '../../hooks/useModuleVisibility';
 import './SapWorkstation.css';
 
 export interface SapWorkstationProps {
@@ -52,7 +53,8 @@ export const SapWorkstation = forwardRef<HTMLDivElement, SapWorkstationProps>(
     const [quickCreateOpen, setQuickCreateOpen] = useState(false);
     const { activeCompanyId } = useActiveCompany();
     const { user, logout } = useAuth();
-    const visibleGroups = filterNavGroups(user?.permissions);
+    const hiddenGroups = useModuleVisibility();
+    const visibleGroups = filterNavGroups(user?.permissions, hiddenGroups);
 
     const commandItems = useMemo<CommandItem[]>(
       () =>
@@ -130,7 +132,7 @@ export const SapWorkstation = forwardRef<HTMLDivElement, SapWorkstationProps>(
                 <span className="nx-sap-sidebar__brand-tagline">Navegación empresarial</span>
               </span>
             </div>
-            <SapTree groups={filterNavGroups(user?.permissions)} variant="sidebar" />
+            <SapTree groups={visibleGroups} variant="sidebar" />
           </aside>
 
           {/* Main Area */}
@@ -164,7 +166,7 @@ export const SapWorkstation = forwardRef<HTMLDivElement, SapWorkstationProps>(
           onClose={() => setMobileNavOpen(false)}
         >
           <MobileCompanyPicker onSelected={() => setMobileNavOpen(false)} />
-          <SapTree groups={filterNavGroups(user?.permissions)} variant="drawer" onNavigate={() => setMobileNavOpen(false)} />
+          <SapTree groups={visibleGroups} variant="drawer" onNavigate={() => setMobileNavOpen(false)} />
           <div className="nx-sap-drawer__footer">
             <div className="nx-sap-drawer__user">
               <span className="nx-sap-drawer__user-name">{displayUserName(user?.fullName, user?.email)}</span>
