@@ -98,6 +98,7 @@ export function TreasuryPage() {
   const [openModal, setOpenModal] = useState<ModalKind>(null)
   const [remittanceOffset, setRemittanceOffset] = useState(0)
   const [editingRemittance, setEditingRemittance] = useState<Remittance | null>(null)
+  const [confirmingRemittance, setConfirmingRemittance] = useState<Remittance | null>(null)
   const [inspectAccountId, setInspectAccountId] = useState<string | null>(null)
 
   const { companies, activeCompany, activeCompanyId, setActiveCompanyId, isLoading: companiesLoading, isError: companiesError, refetch: refetchCompanies } = useActiveCompany()
@@ -181,8 +182,9 @@ export function TreasuryPage() {
 
   const accountNameById = new Map(allTreasuryAccounts.map((account) => [account.id, account.name]))
   const remittanceColumns: TableColumn<Remittance>[] = [
-    { key: 'edit', header: 'Acciones', render: row => user?.permissions?.includes('treasury.remittance:create') && ['DRAFT', 'POSTED'].includes(row.accountingStatus ?? '') ? <Button variant="secondary" onClick={() => setEditingRemittance(row)}>Editar</Button> : '—' },
-    { key: 'date', header: 'Fecha', render: (row) => row.remittanceDate },
+    { key: 'edit', header: 'Acciones', render: row => user?.permissions?.includes('treasury.remittance:create') && ['DRAFT', 'POSTED'].includes(row.accountingStatus ?? '') ? <div className="nx-treasury__actions"><Button variant="secondary" onClick={() => setEditingRemittance(row)}>Editar</Button>{row.accountingStatus === 'DRAFT' ? <Button onClick={() => setConfirmingRemittance(row)}>Confirmar cobro</Button> : null}</div> : '—' },
+    { key: 'date', header: 'Envío / registro', render: (row) => row.remittanceDate },
+    { key: 'collection', header: 'Fecha contable', render: row => row.accountingEffectiveDate ?? '—' },
     {
       key: 'document',
       header: 'Documento',
@@ -324,6 +326,7 @@ export function TreasuryPage() {
 
       {historicalAccounts.length > 0 ? <Card title="Cuentas históricas — solo consulta"><p className="nx-field__hint">Sus saldos permanecen en el libro mayor; no son seleccionables para nuevas operaciones.</p><Table columns={columns} rows={historicalAccounts} getRowKey={row => row.id} /></Card> : null}
       {editingRemittance && editingRemittance.companyId === activeCompanyId ? <EditRemittanceModal key={editingRemittance.id} row={editingRemittance} accounts={treasuryAccounts} onClose={() => setEditingRemittance(null)} /> : null}
+      {confirmingRemittance?.companyId === activeCompanyId && confirmingRemittance ? <ConfirmRemittanceModal key={confirmingRemittance.id} row={confirmingRemittance} accountName={accountNameById.get(confirmingRemittance.treasuryAccountId) ?? 'Cuenta receptora'} onClose={() => setConfirmingRemittance(null)} /> : null}
       {activeCompanyId ? <RemittanceOverviewCard companyId={activeCompanyId} showReceipts /> : null}
       <Card title="Remesas">
         {remittancesQuery.isLoading ? (
@@ -600,6 +603,33 @@ function TreasuryAccountModal({
       </form>
     </Modal>
   )
+}
+
+function ConfirmRemittanceModal({ row, accountName, onClose }: { row: Remittance; accountName: string; onClose: () => void }) {
+  const queryClient = useQueryClient()
+  const [date, setDate] = useState('')
+  const [reference, setReference] = useState('')
+  const [confirmed, setConfirmed] = useState(false)
+  const mutation = useMutation({
+    mutationFn: () => treasuryService.confirmRemittance(row.id, { collectionDate: date, collectionReference: reference.trim(), confirmed: true }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['treasury'] })
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+      queryClient.invalidateQueries({ queryKey: ['project'] })
+      onClose()
+    },
+  })
+  return <Modal open title="Confirmar cobro de remesa" onClose={onClose}>
+    <form className="nx-treasury__form" onSubmit={event => { event.preventDefault(); if (confirmed) mutation.mutate() }}>
+      <p>Esta operación acredita una sola vez la remesa ya registrada. No genera una transferencia bancaria real ni reconoce automáticamente ingreso propio.</p>
+      <p><strong>{row.sender}</strong> · {formatMoney(row.originalAmount, row.currencyCode)} · {accountName}</p>
+      <Input name="collectionDate" label="Fecha real de cobro" type="date" value={date} max={businessTodayIso()} onChange={event => setDate(event.target.value)} required />
+      <Input name="collectionReference" label="Constancia o referencia de recepción" value={reference} onChange={event => setReference(event.target.value)} required />
+      <label><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} /> Confirmo que el dinero fue recibido en la cuenta indicada y no corresponde a un cobro previamente registrado.</label>
+      {mutation.isError ? <p role="alert">{(mutation.error as Error).message}</p> : null}
+      <Button type="submit" loading={mutation.isPending} disabled={!confirmed || !date || reference.trim().length < 5}>Contabilizar cobro</Button>
+    </form>
+  </Modal>
 }
 
 function EditRemittanceModal({ row, accounts, onClose }: { row: Remittance; accounts: TreasuryAccount[]; onClose: () => void }) {
