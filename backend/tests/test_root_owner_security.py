@@ -77,7 +77,7 @@ def test_root_owner_totp_is_encrypted_required_and_replay_protected(client, db_s
     user = db_session.query(User).filter_by(email="admin@nexora.group").one()
     assert user.root_totp_secret_encrypted and secret not in user.root_totp_secret_encrypted
 
-    monkeypatch.setattr(totp.time, "time", lambda: 1_800_000_000)
+    monkeypatch.setattr(totp, "_counter", lambda now=None: (1_800_000_000 if now is None else now) // 30)
     code = totp.code_for(secret, 1_800_000_000 // 30)
     confirmed = client.post("/api/root-owner/mfa/confirm", json={"code": code})
     assert confirmed.status_code == 200, confirmed.text
@@ -87,7 +87,7 @@ def test_root_owner_totp_is_encrypted_required_and_replay_protected(client, db_s
     # The enrollment code cannot be replayed for authorization.
     replay = client.post("/api/root-owner/authorize", json={"pin": "123456", "totpCode": code})
     assert replay.status_code == 401
-    monkeypatch.setattr(totp.time, "time", lambda: 1_800_000_030)
+    monkeypatch.setattr(totp, "_counter", lambda now=None: (1_800_000_030 if now is None else now) // 30)
     next_code = totp.code_for(secret, 1_800_000_030 // 30)
     authorized = client.post(
         "/api/root-owner/authorize", json={"pin": "123456", "totpCode": next_code}
