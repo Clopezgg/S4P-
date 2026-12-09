@@ -12,9 +12,9 @@ from app.models.treasury import (
     BankStatementLine,
     FundRestriction,
     GeneralExpense,
+    ReconciliationMatch,
     Remittance,
     TreasuryAccount,
-    ReconciliationMatch,
     TreasuryTransfer,
 )
 from tests.helpers import (
