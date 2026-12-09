@@ -49,6 +49,8 @@ class RemittanceCreateRequest(CamelModel):
 
 
 class RemittanceResponse(CamelModel):
+    accounting_status: str | None = None
+    notes: str | None = None
     attributed_project_id: uuid.UUID | None = None
     id: uuid.UUID
     company_id: uuid.UUID
