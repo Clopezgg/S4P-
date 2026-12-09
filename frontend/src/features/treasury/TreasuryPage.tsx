@@ -172,6 +172,7 @@ export function TreasuryPage() {
       render: (row) => row.reference ?? row.accountingDocumentId.slice(0, 8).toUpperCase(),
     },
     { key: 'sender', header: 'Remitente', render: (row) => row.sender },
+    { key: 'notes', header: 'Detalle del comprobante', render: (row) => row.notes ? <details><summary>Ver detalle</summary><p>{row.notes}</p></details> : '—' },
     {
       key: 'account',
       header: 'Cuenta',
@@ -190,7 +191,10 @@ export function TreasuryPage() {
     {
       key: 'status',
       header: 'Estado',
-      render: () => <Badge tone="success">Contabilizada</Badge>,
+      render: (row) => row.accountingStatus === 'POSTED' ? <Badge tone="success">Contabilizada</Badge>
+        : row.accountingStatus === 'DRAFT' ? <Badge tone="warning">Pendiente de conciliación</Badge>
+        : row.accountingStatus === 'REVERSED' ? <Badge tone="neutral">Revertida</Badge>
+        : <Badge tone="neutral">Sin estado verificado</Badge>,
     },
   ]
 
