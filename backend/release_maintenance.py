@@ -655,12 +655,26 @@ def recover():
             raise RuntimeError("ExplicitCurrentRevisionAndSHAAcceptanceRequired")
         from app.core.config import get_settings
 
-        source_url = get_settings().database_url
-        source_address = make_url(source_url)
+        source_mode = os.environ.get("S4P_CURRENT_SOURCE", "configured")
+        if source_mode == "aiven":
+            from scripts.pg16_to_aiven_pg17 import recovery_target_environment
+
+            # Reuse the explicitly configured recovery secret, never the retired
+            # Render database or a fallback selected on connection failure.
+            recovery_target_environment()
+            source_address = make_url(os.environ["S4P_AIVEN_RECOVERY_DATABASE_URL"])
+            source_address = source_address.set(drivername="postgresql+psycopg").update_query_dict({
+                "sslmode": "verify-full", "sslrootcert": os.environ["S4P_AIVEN_CA_FILE"],
+            })
+            source = create_engine(source_address, pool_pre_ping=True)
+        elif source_mode == "configured":
+            source_address = make_url(get_settings().database_url)
+            source = create_engine(source_address, pool_pre_ping=True, connect_args={"sslmode": "require"})
+        else:
+            raise RuntimeError("UnsupportedCurrentSource")
         host_digest, database = source_identity(source_address)
         publish(stage="querying_current_production", sourceHostSha256=host_digest,
                 sourceDatabase=database)
-        source = create_engine(source_url, pool_pre_ping=True, connect_args={"sslmode": "require"})
         try:
             with source.connect() as connection:
                 connection.execute(text("SET TRANSACTION READ ONLY"))
@@ -676,6 +690,16 @@ def recover():
             if (os.environ.get("S4P_EXPECTED_PRODUCTION_HOST_SHA256") != host_digest
                     or os.environ.get("S4P_EXPECTED_PRODUCTION_DATABASE") != database):
                 raise RuntimeError("ExplicitProductionIdentityAcceptanceRequired")
+            if source_mode == "aiven":
+                # Snapshot the exact approved live source, not the stale Render
+                # DSN. The isolated maintenance process never logs this value.
+                from app.services.backup_worker import create_encrypted_backup
+
+                os.environ["DATABASE_URL"] = source_address.render_as_string(hide_password=False)
+                for override in ("PGHOSTADDR", "PGSERVICE", "PGSERVICEFILE"):
+                    os.environ.pop(override, None)
+                publish(stage="taking_current_schema_backup")
+                create_encrypted_backup(force=True)
             verify_backup(operation, source=source, source_revision=source_revision)
             destination = change_current_source(
                 source,
