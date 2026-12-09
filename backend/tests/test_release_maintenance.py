@@ -189,3 +189,35 @@ def test_current_upgrade_keeps_restored_schema_and_rows_after_rehearsal(recovery
         head = ScriptDirectory.from_config(config).get_current_head()
     assert maintenance.rehearse_current_upgrade(engine) == head
     assert snapshot(engine) == before
+
+
+def test_signature_upgrade_preserves_existing_rows_and_rehearses_before_commit(recovery_database):
+    engine = recovery_database
+    with engine.begin() as connection:
+        command.upgrade(maintenance.migration_config(connection), maintenance.CURRENT_TARGET)
+        columns = maintenance.existing_columns(connection)
+        original = maintenance.projected_fingerprint(connection, columns)
+    assert maintenance.rehearse_signature_upgrade(engine) == maintenance.SIGNATURE_TARGET
+    with engine.connect() as connection:
+        assert maintenance.current_task_revision(connection) == maintenance.CURRENT_TARGET
+        assert maintenance.projected_fingerprint(connection, columns) == original
+        assert connection.scalar(text("SELECT to_regclass('public.vehicle_profiles') IS NULL"))
+    host, database = maintenance.source_identity(engine.url)
+    assert maintenance.change_signature_source(
+        engine, expected_host_digest=host, expected_database=database
+    ) == maintenance.SIGNATURE_TARGET
+    with engine.connect() as connection:
+        maintenance.signature_schema(connection)
+        assert maintenance.projected_fingerprint(connection, columns) == original
+
+
+def test_signature_upgrade_refuses_wrong_identity(recovery_database):
+    engine = recovery_database
+    with engine.begin() as connection:
+        command.upgrade(maintenance.migration_config(connection), maintenance.CURRENT_TARGET)
+    with pytest.raises(RuntimeError, match="ProductionDatabaseIdentityChanged"):
+        maintenance.change_signature_source(
+            engine, expected_host_digest="unapproved", expected_database=engine.url.database
+        )
+    with engine.connect() as connection:
+        assert maintenance.current_task_revision(connection) == maintenance.CURRENT_TARGET
