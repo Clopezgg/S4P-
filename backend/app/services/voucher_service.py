@@ -586,6 +586,10 @@ def _direct_payment_receipt(document, issuance, details: dict, verify_url: str, 
                             para("RTN " + issuance.company_fiscal_id_snapshot if issuance.company_fiscal_id_snapshot else "", "small"),
                             para("Cuenta origen: " + (issuance.bank_account_mask_snapshot or issuance.bank_name_snapshot or "—"), "small")]]],
                          [9.4, 7.1], pale), Spacer(1, 6)])
+    if contract_context:
+        result.append(para("Contrato: " + contract_context["contract_number"], "value"))
+        if contract_context.get("contract_category"):
+            result.append(para("Categoría del contrato: " + contract_context["contract_category"], "small"))
     result.append(panel([[[para(operation if contract_context else operation.upper() + " · " + paid_date.strftime("%m/%Y"), "section"),
                            para("Fecha de pago: " + paid_date.strftime("%d/%m/%Y")),
                            para(method + " · " + reference)],
@@ -606,6 +610,10 @@ def _direct_payment_receipt(document, issuance, details: dict, verify_url: str, 
             if record["current"]:
                 highlighted.append(index)
             label += " · " + row_method
+            if record.get("periods"):
+                label += " · " + ", ".join(record["periods"])
+            if record["current"]:
+                label += " · Pago actual"
             rows.append([para(f"{index:02d}"), para(date.fromisoformat(record["date"]).strftime("%d/%m/%y")),
                          para(label), para(record["reference"] or "—"),
                          _plain_paragraph(f"{record['amount']:,.2f}", right)])
