@@ -1,5 +1,6 @@
 import re
 import uuid
+from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
 from sqlalchemy import func, or_, select
@@ -8,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user_id, get_db
 from app.api.deps_correlation import get_correlation_id
 from app.domain.errors import InvalidFinancialReferenceError, VoucherNotOutflowError
-from app.models.accounting import AccountingDocument
+from app.models.accounting import AccountingDocument, JournalLine
 from app.models.company import Company
 from app.models.crm import Customer
 from app.models.evidence import Evidence
@@ -228,6 +229,8 @@ def edit_remittance(
         if payload.sender != row.sender:
             raise HTTPException(status_code=409, detail="El remitente contabilizado requiere corrección mediante reverso")
     else:
+        if db.scalar(select(JournalLine.id).where(JournalLine.accounting_document_id == doc.id).limit(1)):
+            raise HTTPException(status_code=409, detail="El borrador tiene líneas contables; requiere corrección contable")
         if payload.treasury_account_id is not None:
             account = db.get(TreasuryAccount, payload.treasury_account_id)
             if (account is None or account.company_id != row.company_id
@@ -237,7 +240,7 @@ def edit_remittance(
             row.treasury_account_id = account.id
         if payload.original_amount is not None:
             row.original_amount = payload.original_amount
-            row.base_amount = (row.original_amount * row.fx_rate).quantize(row.base_amount.__class__("0.01"))
+            row.base_amount = (row.original_amount * row.fx_rate).quantize(Decimal("0.01"))
         if payload.remittance_date is not None:
             row.remittance_date = payload.remittance_date
             doc.effective_date = payload.remittance_date
