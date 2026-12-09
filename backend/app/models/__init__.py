@@ -33,7 +33,6 @@ from app.models.fiscal import FiscalPeriod, FiscalYear
 from app.models.idempotency import IdempotencyRecord
 from app.models.inventory import PhysicalCount, PhysicalCountLine, StockLedgerEntry
 from app.models.item import Item
-from app.models.module_configuration import ModuleConfiguration
 from app.models.notification import Notification
 from app.models.number_sequence import NumberSequence
 from app.models.obligation import (
@@ -152,7 +151,6 @@ __all__ = [
     "MaintenanceOrder",
     "MaintenancePlan",
     "Milestone",
-    "ModuleConfiguration",
     "NonConformance",
     "Notification",
     "ObligationPlan",
