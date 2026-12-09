@@ -9,13 +9,7 @@ const scopeLabels: Record<string, string> = {
   PROJECT: 'Proyecto',
 }
 
-// Series de scope: se leen de los tokens de charts del tema (§5). La serie 1
-// es el accent, 2/3/4 los colores de gráfico del preset activo.
-const scopeColors: Record<string, string> = {
-  CENTRAL: 'var(--nx-chart-series-1, #1769d2)',
-  GENERAL: 'var(--nx-chart-series-2, #0f9f6e)',
-  PROJECT: 'var(--nx-chart-series-4, #c67c11)',
-}
+// All expense categories use the same financial outflow color.
 
 interface FinancialChartsProps {
   cashFlow: CashFlowPoint[]
@@ -57,8 +51,8 @@ export default function FinancialCharts({ cashFlow, expensesByScope, currency }:
           <YAxis tick={{ fontSize: 11 }} width={52} tickFormatter={abbreviate} tickCount={4} />
           <Tooltip formatter={(value) => exact(Number(value))} />
           <Legend wrapperStyle={{ fontSize: 11 }} />
-          <Line type="monotone" dataKey="income" name="Ingresos" stroke="var(--nx-color-positive, #0f9f6e)" strokeWidth={2.5} dot={false} />
-          <Line type="monotone" dataKey="expense" name="Gastos" stroke="var(--nx-color-negative, #dc3f50)" strokeWidth={2.5} dot={false} />
+          <Line type="monotone" dataKey="income" name="Ingresos" stroke="#15803d" strokeWidth={2.5} dot={false} />
+          <Line type="monotone" dataKey="expense" name="Gastos" stroke="#b91c1c" strokeWidth={2.5} dot={false} />
         </LineChart>
       </ChartCard>
 
@@ -76,7 +70,7 @@ export default function FinancialCharts({ cashFlow, expensesByScope, currency }:
           <Tooltip formatter={(value) => exact(Number(value))} />
           <Bar dataKey="amount" name="Gasto" radius={[0, 4, 4, 0]} barSize={22}>
             {scopeData.map((item) => (
-              <Cell key={item.scope} fill={scopeColors[item.scope] ?? "var(--nx-color-text-subtle, #64748b)"} />
+              <Cell key={item.scope} fill="#b91c1c" />
             ))}
           </Bar>
         </BarChart>
