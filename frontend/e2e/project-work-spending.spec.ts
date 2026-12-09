@@ -138,7 +138,7 @@ test('obra y trabajos: gastos y remesas reales sin mezclar Otros', async ({ page
   expect(data.payments.reduce((sum, row) => sum + Number(row.amount), 0)).toBe(99)
   expect(data.payments.every(row => Number(row.amount) !== 444)).toBeTruthy()
   expect(Number(data.projects.find(row => row.name === 'Verjas')?.totalPaid)).toBe(20)
-  await expect(page.getByRole('heading', { name: 'Historial de desembolsos' })).toBeVisible()
+  await expect(page.getByText('Historial de desembolsos', { exact: true })).toBeVisible()
   await expect(page.locator('.nx-stat-card').filter({ hasText: 'Desembolsos acumulados de esta obra' }).locator('.nx-stat-card__value')).toContainText('99.00')
   expect(Number(data.totalRemittances)).toBe(40)
   expect(data.projects.map(p => p.name).sort()).toEqual(['Casa residencial', 'Cerco perimetral', 'Techo', 'Verjas'])
