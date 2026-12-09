@@ -22,8 +22,9 @@ export function HomeBankAccountsCard({ companyId }: { companyId: string }) {
     queryFn: ({ signal }) => apiFetch<ExactAccount[]>(`/treasury/accounts?companyId=${encodeURIComponent(companyId)}`, { signal }),
     enabled: Boolean(companyId),
   })
-  const accounts = (Array.isArray(query.data) ? query.data : []).filter(account => account.kind === 'BANK')
+  const accounts = Array.isArray(query.data) ? query.data : []
   const active = accounts.filter(account => account.status === 'ACTIVE')
+  const historical = accounts.filter(account => account.status !== 'ACTIVE')
   const accountIds = active.map(account => account.id).sort()
   const availability = useQuery({
     queryKey: ['treasury', 'availability', companyId, accountIds, 'consolidated'],
@@ -45,15 +46,18 @@ export function HomeBankAccountsCard({ companyId }: { companyId: string }) {
   const thirdPartyTotals = allAvailable ? sumAccountBalances(active.map(account => ({
     currencyCode: account.currencyCode, balance: amounts.get(account.id)!.thirdPartyAmount,
   }))) : []
-  const totals = sumAccountBalances(accounts)
-  const groups = groupBankAccounts(accounts)
+  const totals = sumAccountBalances(active.filter(account => account.kind === 'BANK'))
+  const operationalTotals = sumAccountBalances(active)
+  const historicalTotals = sumAccountBalances(historical)
+  const groups = groupBankAccounts(active).sort((a, b) => Number(b.accounts.some(row => row.name === 'Cuenta Debbie R')) - Number(a.accounts.some(row => row.name === 'Cuenta Debbie R')))
   return (
-    <Card title="Cuentas bancarias · saldos en libros">
+    <Card title="Cuentas operativas · saldos en libros">
       {query.isLoading ? <LoadingState label="Cargando cuentas…" /> : query.isError ? (
         <p role="alert">No se pudieron consultar las cuentas. <button type="button" onClick={() => query.refetch()}>Reintentar</button></p>
-      ) : accounts.length === 0 ? <EmptyState icon="bank" title="Sin cuentas bancarias registradas" /> : (
+      ) : accounts.length === 0 ? <EmptyState icon="bank" title="Sin cuentas registradas" /> : (
         <>
-          <div className="nx-home__bank-totals" aria-label="Total bancario por moneda">
+          <div className="nx-home__bank-totals" aria-label="Saldos operativos por moneda">
+            {operationalTotals.map(({ currency, amount }) => <div key={`operational-${currency}`}><span>Total cuentas activas · {currency}</span><strong className={amount.startsWith('-') ? 'nx-home-amount--out' : 'nx-home-amount--in'}>{formatMoney(amount, currency)}</strong></div>)}
             {totals.map(({ currency, amount }) => <div key={currency}><span>Total en bancos · {currency}</span><strong>{formatMoney(amount, currency)}</strong></div>)}
             {availableTotals.map(({ currency, amount }) => <div key={currency}><span>Libre de restricciones registradas · {currency}</span><strong className={amount.startsWith('-') ? 'nx-home-amount--out' : 'nx-home-amount--in'}>{formatMoney(amount, currency)}</strong></div>)}
             {thirdPartyTotals.map(({ currency, amount }) => <div key={`third-${currency}`}><span>Fondos de terceros protegidos · {currency}</span><strong>{formatMoney(amount, currency)}</strong></div>)}
@@ -79,6 +83,10 @@ export function HomeBankAccountsCard({ companyId }: { companyId: string }) {
               </ul>
             </li>})}
           </ul>
+          {historical.length ? <details><summary>Conciliación histórica ({historical.length} cuentas archivadas)</summary>
+            {historicalTotals.map(({ currency, amount }) => <p key={currency}>Saldo histórico · {currency}: <strong>{formatMoney(amount, currency)}</strong></p>)}
+            <p>Estos saldos permanecen en el libro mayor, pero no son cuentas operativas.</p>
+          </details> : null}
           <p>Saldo contable registrado; no es una consulta en línea al banco. Los fondos sin restricciones registradas no equivalen necesariamente a dinero propio.</p>
         </>
       )}
