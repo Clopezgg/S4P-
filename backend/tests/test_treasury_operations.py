@@ -1,4 +1,6 @@
 import uuid
+from datetime import date
+from decimal import Decimal
 
 import pytest
 from sqlalchemy import select
@@ -10,6 +12,8 @@ from app.models.treasury import (
     BankStatementLine,
     FundRestriction,
     GeneralExpense,
+    Remittance,
+    TreasuryAccount,
     ReconciliationMatch,
     TreasuryTransfer,
 )
@@ -1391,3 +1395,65 @@ def test_historical_payment_details_do_not_change_cash_or_create_second_journal(
     pdf = client.get(f"/api/treasury/vouchers/{doc_id}")
     assert pdf.status_code == 200, pdf.text
     assert b"QA-HIST-01" in pdf.content
+
+
+def test_edit_remittance_preserves_posted_ledger_and_allows_draft_corrections(client, db_session):
+    login_admin(client)
+    company, cash, _diff, contributions, funding_doc = _setup(client)
+    remittances = f"/api/treasury/remittances?companyId={company['id']}"
+    posted = client.get(remittances).json()[0]
+    assert posted["accountingStatus"] == "POSTED"
+    payload = {"sender": posted["sender"], "reference": "CORRECTED-REF", "notes": "Documentary correction",
+               "reason": "Correct reference"}
+    edited = client.patch(f"/api/treasury/remittances/{posted['id']}", json=payload)
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["reference"] == "CORRECTED-REF"
+    blocked = client.patch(f"/api/treasury/remittances/{posted['id']}",
+                           json={**payload, "originalAmount": "2000.00"})
+    assert blocked.status_code == 409
+    doc = AccountingDocument(
+        company_id=uuid.UUID(company["id"]), document_type_code="REM",
+        document_number="REM-DRAFT-CORRECTION", scope="CENTRAL",
+        currency_code="HNL", fx_rate=Decimal("1"), status="DRAFT",
+        effective_date=date(2026, 1, 2),
+    )
+    db_session.add(doc)
+    db_session.flush()
+    draft = Remittance(
+        company_id=doc.company_id, treasury_account_id=uuid.UUID(cash["id"]),
+        counter_account_id=uuid.UUID(contributions["id"]), sender="Sender",
+        currency_code="HNL", original_amount=Decimal("100"), fx_rate=Decimal("1"),
+        base_amount=Decimal("100"), remittance_date=doc.effective_date, accounting_document_id=doc.id,
+    )
+    db_session.add(draft)
+    db_session.commit()
+    updated = client.patch(f"/api/treasury/remittances/{draft.id}", json={
+        "sender": "Corrected sender", "originalAmount": "125.00",
+        "remittanceDate": "2026-01-03", "treasuryAccountId": cash["id"],
+        "reference": "DRAFT-REFERENCE", "reason": "Correct the draft",
+    })
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["accountingStatus"] == "DRAFT"
+    assert Decimal(str(updated.json()["baseAmount"])) == Decimal("125")
+    db_session.expire_all()
+    assert db_session.get(AccountingDocument, doc.id).effective_date == date(2026, 1, 3)
+    assert db_session.get(AccountingDocument, uuid.UUID(funding_doc)).status == "POSTED"
+    balance = next(a for a in client.get(f"/api/treasury/accounts?companyId={company['id']}").json()
+                   if a["id"] == cash["id"])
+    assert Decimal(str(balance["balance"])) == Decimal("1000")
+    audit = db_session.scalar(select(AuditLog).where(AuditLog.entity_id == draft.id,
+                                                     AuditLog.action == "treasury.remittance.edit"))
+    assert audit is not None
+
+
+def test_closed_account_cannot_receive_new_remittances(client, db_session):
+    login_admin(client)
+    company, cash, _diff, contributions, _funding = _setup(client)
+    db_session.get(TreasuryAccount, uuid.UUID(cash["id"])).status = "CLOSED"
+    db_session.commit()
+    result = client.post("/api/treasury/remittances", json={
+        "companyId": company["id"], "treasuryAccountId": cash["id"],
+        "counterAccountId": contributions["id"], "sender": "New sender",
+        "currencyCode": "HNL", "originalAmount": "10.00", "remittanceDate": "2026-01-03",
+    })
+    assert result.status_code >= 400
