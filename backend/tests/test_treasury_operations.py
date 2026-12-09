@@ -1445,6 +1445,30 @@ def test_edit_remittance_preserves_posted_ledger_and_allows_draft_corrections(cl
                                                      AuditLog.action == "treasury.remittance.edit"))
     assert audit is not None
 
+    overview_url = f"/api/treasury/remittances/overview?companyId={company['id']}"
+    overview = client.get(overview_url)
+    assert overview.status_code == 200, overview.text
+    amounts = {row["accountingStatus"]: Decimal(row["amount"]) for row in overview.json()["totals"]}
+    assert amounts == {"POSTED": Decimal("1000"), "DRAFT": Decimal("125")}
+    confirm_url = f"/api/treasury/remittances/{draft.id}/confirm"
+    payload = {"collectionDate": "2026-01-04", "collectionReference": "QA receipt", "confirmed": True}
+    confirmed = client.post(confirm_url, json=payload)
+    assert confirmed.status_code == 200, confirmed.text
+    assert confirmed.json()["accountingDocumentId"] == str(doc.id)
+    assert confirmed.json()["accountingStatus"] == "POSTED"
+    assert confirmed.json()["accountingEffectiveDate"] == "2026-01-04"
+    assert client.post(confirm_url, json=payload).status_code == 409
+    rows = client.get(remittances).json()
+    assert len(rows) == 2
+    assert next(row for row in rows if row["id"] == str(draft.id))["remittanceDate"] == "2026-01-03"
+    balance = next(a for a in client.get(f"/api/treasury/accounts?companyId={company['id']}").json()
+                   if a["id"] == cash["id"])
+    assert Decimal(str(balance["balance"])) == Decimal("1125")
+    totals = client.get(overview_url).json()["totals"]
+    assert len(totals) == 1
+    assert Decimal(totals[0]["amount"]) == Decimal("1125")
+    assert totals[0]["count"] == 2
+
 
 def test_closed_account_cannot_receive_new_remittances(client, db_session):
     login_admin(client)
