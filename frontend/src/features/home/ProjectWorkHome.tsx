@@ -188,8 +188,8 @@ export function ProjectWorkHome({ projectId }: { projectId: string }) {
       <div className="nx-work-phase"><div><strong>Estado operativo</strong><p>{({PLANNING:'Abierta',ACTIVE:'En ejecución',ON_HOLD:'Pausada',COMPLETED:'Terminada técnicamente',CLOSED:'Cerrada',CANCELLED:'Cancelada',ARCHIVED:'Archivada'} as Record<string,string>)[p.status] ?? p.status}</p></div><div><strong>Estado financiero</strong><p>{({UNCONFIRMED:'Importe por confirmar',PENDING:'Pendiente de pago',PAID:'Pagada · pendiente cierre técnico',OVERPAID:'Exceso de pago · revisar',SETTLED:'Liquidada'} as Record<string,string>)[data.settlement.state]}</p></div></div>
       <div className="nx-home__grid nx-work-summary">
         <StatCard label="Importe acordado" value={data.settlement.agreedAmount != null ? formatMoney(data.settlement.agreedAmount,data.currencyCode) : 'Por confirmar'}/>
-        <StatCard label="Pagado acumulado" value={formatMoney(data.settlement.paidAmount,data.currencyCode)}/>
-        <StatCard label="Saldo pendiente" value={data.settlement.balance != null ? formatMoney(data.settlement.balance,data.currencyCode) : 'Por confirmar'}/>
+        <StatCard valueTone="expense" label="Pagado acumulado" value={formatMoney(data.settlement.paidAmount,data.currencyCode)}/>
+        <StatCard valueTone="pending" label="Saldo pendiente" value={data.settlement.balance != null ? formatMoney(data.settlement.balance,data.currencyCode) : 'Por confirmar'}/>
       </div>
       <p className="nx-field__hint">{data.settlement.basis==='CONTRACT'?'Totales derivados del contrato y sus asignaciones de pago.':'El importe acordado debe incluir el alcance completo de este trabajo. Los pagos vigentes se consultan sin duplicar gastos.'} Cerrar un trabajo no crea ningún pago.</p>
       <div className="nx-work-actions">
@@ -201,11 +201,11 @@ export function ProjectWorkHome({ projectId }: { projectId: string }) {
     </Card>:null}
     {p.description ? <Card title="Información del expediente"><p>{p.description}</p></Card> : null}
     <section className="nx-home__grid nx-work-summary" aria-label="Resumen de gastos de la obra">
-      <StatCard label="Todos los gastos de esta obra" value={formatMoney(data.totalExpenses, data.currencyCode)} />
-      {data.totalPaid != null ? <StatCard label="Desembolsos acumulados de esta obra" value={formatMoney(data.totalPaid, data.currencyCode)} /> : null}
-      <StatCard label="Remesas identificadas para esta obra" value={data.totalRemittances === null ? 'Sin permiso de consulta' : formatMoney(data.totalRemittances, data.currencyCode)} />
+      <StatCard valueTone="expense" label="Todos los gastos de esta obra" value={formatMoney(data.totalExpenses, data.currencyCode)} />
+      {data.totalPaid != null ? <StatCard valueTone="expense" label="Desembolsos acumulados de esta obra" value={formatMoney(data.totalPaid, data.currencyCode)} /> : null}
+      <StatCard valueTone="income" label="Remesas identificadas para esta obra" value={data.totalRemittances === null ? 'Sin permiso de consulta' : formatMoney(data.totalRemittances, data.currencyCode)} />
       <StatCard label="Trabajos vinculados" value={data.projects.filter(row => row.id !== projectId).length} />
-      {isFiltered ? <StatCard label="Gastos con filtros" value={formatMoney(data.filteredTotalExpenses, data.currencyCode)} /> : null}
+      {isFiltered ? <StatCard valueTone="expense" label="Gastos con filtros" value={formatMoney(data.filteredTotalExpenses, data.currencyCode)} /> : null}
     </section>
     <p className="nx-field__hint">Los gastos reconocidos y los pagos de caja son indicadores diferentes: un anticipo o un activo puede implicar un pago sin ser un gasto. No los sumes entre sí. Las remesas identifican aportes; el dinero disponible se consulta en Tesorería.</p>
     {data.scopeLimited ? <p className="nx-field__hint">El resumen incluye únicamente los proyectos y trabajos a los que tienes acceso.</p> : null}
@@ -213,8 +213,8 @@ export function ProjectWorkHome({ projectId }: { projectId: string }) {
       <p>Cada trabajo conserva su propio detalle. El total de la obra los suma una sola vez.</p>
       <Table rows={data.projects} getRowKey={row => row.id} columns={[
         { key: 'name', header: 'Proyecto / trabajo', render: row => row.id === projectId ? `${row.name} · gastos directos` : <button className="nx-link-button" onClick={() => setActiveProject(row.id)}>{row.name}</button> },
-        { key: 'total', header: 'Gastos contables', numeric: true, render: row => formatMoney(row.totalExpenses, data.currencyCode) },
-        { key: 'paid', header: 'Desembolsos', numeric: true, render: row => row.totalPaid != null ? formatMoney(row.totalPaid, data.currencyCode) : '—' },
+        { key: 'total', header: 'Gastos contables', numeric: true, render: row => <span className="nx-financial-amount nx-financial-amount--expense">{formatMoney(row.totalExpenses, data.currencyCode)}</span> },
+        { key: 'paid', header: 'Desembolsos', numeric: true, render: row => row.totalPaid != null ? <span className="nx-financial-amount nx-financial-amount--expense">{formatMoney(row.totalPaid, data.currencyCode)}</span> : '—' },
       ]} />
       {!p.parentProjectId && grants.has('project:create') ? <form className="nx-work-create" onSubmit={event => { event.preventDefault(); if (workName.trim()) createWork.mutate() }}>
         <Input label="Nuevo trabajo de esta obra" value={workName} maxLength={255} required onChange={event => setWorkName(event.target.value)} placeholder="Verjas, Cerco perimetral, Techo, Acabados…" />
@@ -228,7 +228,7 @@ export function ProjectWorkHome({ projectId }: { projectId: string }) {
         { key: 'date', header: 'Fecha', render: row => row.effectiveDate.split('-').reverse().join('/') },
         { key: 'project', header: 'Destino', render: row => projectNames.get(row.projectId) ?? '—' },
         { key: 'description', header: 'Concepto', render: row => <div className="nx-payment-cell"><strong>{row.description || row.documentNumber}</strong><small>{row.documentNumber}</small></div> },
-        { key: 'amount', header: 'Desembolso', numeric: true, render: row => formatMoney(row.amount, data.currencyCode) },
+        { key: 'amount', header: 'Desembolso', numeric: true, render: row => <span className="nx-financial-amount nx-financial-amount--expense">{formatMoney(row.amount, data.currencyCode)}</span> },
       ]} /> : <EmptyState title="Sin desembolsos registrados" />}
       {(data.paymentCount ?? 0) > data.payments.length ? <p className="nx-field__hint">Se muestran los {data.payments.length} movimientos más recientes de {data.paymentCount}. El total incluye todos.</p> : null}
     </Card> : null}
@@ -259,7 +259,7 @@ export function ProjectWorkHome({ projectId }: { projectId: string }) {
         { key: 'description', header: 'Movimiento', render: row => <div className="nx-payment-cell"><strong>{row.description || row.documentNumber}</strong><small>{projectNames.get(row.projectId) ?? '—'} · {row.documentNumber}</small></div> },
         { key: 'beneficiary', header: 'Pagado a', render: row => <div className="nx-payment-cell"><strong>{row.beneficiaryName ?? 'Sin identificar'}</strong><small>{row.beneficiaryActivity || 'Actividad no informada'}</small></div> },
         { key: 'method', header: 'Pago / soporte', render: row => <div className="nx-payment-cell"><strong>{({CASH:'Efectivo',TRANSFER:'Transferencia',DEPOSIT:'Depósito',CHECK:'Cheque',CARD:'Tarjeta',OTHER:'Otro'} as Record<string,string>)[row.paymentMethod ?? ''] ?? 'Sin confirmar'}</strong><small>{row.supportNumber || row.paymentReference || 'Sin referencia informada'}</small></div> },
-        { key: 'amount', header: 'Importe', numeric: true, render: row => formatMoney(row.amount, data.currencyCode) },
+        { key: 'amount', header: 'Importe', numeric: true, render: row => <span className="nx-financial-amount nx-financial-amount--expense">{formatMoney(row.amount, data.currencyCode)}</span> },
         { key: 'status', header: 'Estado', render: row => row.status === 'REVERSED' ? 'Revertido' : 'Contabilizado' },
         { key: 'actions', header: 'Acciones', render: row => <div className="nx-payment-actions"><Button variant="secondary" onClick={() => setSelectedExpenseId(row.id)}>Ver detalle</Button>{grants.has('treasury.voucher:read') && row.beneficiaryName && row.paymentMethod && row.status === 'POSTED' ? <Button variant="secondary" loading={receipt.isPending} onClick={() => {setSelectedExpenseId(row.id); setReceiptError(''); receipt.mutate(row.id)}}>Ver recibo</Button> : null}</div> },
       ]} /> : <EmptyState title={isFiltered ? 'Sin movimientos coincidentes' : 'Aún no hay gastos en esta obra'} description={isFiltered ? 'Modifica los filtros para consultar otros movimientos.' : 'Registra el primer gasto con el botón de arriba.'} />}
