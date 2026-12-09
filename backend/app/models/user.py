@@ -28,6 +28,9 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     root_pin_locked_until: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    root_totp_secret_encrypted: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    root_totp_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    root_totp_last_counter: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     user_roles: Mapped[list["UserRole"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"

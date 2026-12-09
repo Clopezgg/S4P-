@@ -1,6 +1,7 @@
 """Identify protected third-party funds without changing ledger balances."""
 
 import sqlalchemy as sa
+
 from alembic import op
 
 revision = "a82d4e6f9b31"

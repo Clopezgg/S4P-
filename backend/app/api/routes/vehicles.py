@@ -24,9 +24,11 @@ def create_vehicle(payload: VehicleProfileCreate, db: Session = Depends(get_db),
     if db.execute(select(VehicleProfile.id).where(VehicleProfile.equipment_id == payload.equipment_id)).scalar_one_or_none():
         raise HTTPException(status_code=409, detail="El equipo ya tiene un expediente vehicular")
     row = VehicleProfile(**payload.model_dump())
-    db.add(row); db.flush()
+    db.add(row)
+    db.flush()
     audit_service.record(db, actor_user_id=user.id, action="equipment.vehicle.create", entity_type="equipment.vehicle", entity_id=row.id, company_id=row.company_id, project_id=equipment.project_id, before=None, after={"equipmentId": str(row.equipment_id), "make": row.make, "model": row.model, "year": row.model_year}, correlation_id=correlation_id)
-    db.commit(); db.refresh(row)
+    db.commit()
+    db.refresh(row)
     return VehicleProfileResponse.model_validate(row, from_attributes=True)
 
 

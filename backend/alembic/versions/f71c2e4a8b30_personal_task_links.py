@@ -1,5 +1,6 @@
 """Link private tasks to authorized operational dossiers."""
 import sqlalchemy as sa
+
 from alembic import op
 
 revision = "f71c2e4a8b30"

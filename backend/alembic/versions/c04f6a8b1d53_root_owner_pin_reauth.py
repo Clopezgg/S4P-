@@ -1,6 +1,7 @@
 """Add hashed ROOT OWNER PIN and expiring per-session authorization."""
 
 import sqlalchemy as sa
+
 from alembic import op
 
 revision = "c04f6a8b1d53"

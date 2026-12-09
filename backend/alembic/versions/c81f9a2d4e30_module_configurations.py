@@ -1,6 +1,7 @@
 """Persist Root Owner module visibility registry."""
 
 import sqlalchemy as sa
+
 from alembic import op
 
 revision = "c81f9a2d4e30"

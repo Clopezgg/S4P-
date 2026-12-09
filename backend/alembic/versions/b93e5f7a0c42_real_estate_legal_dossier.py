@@ -1,6 +1,7 @@
 """Complete non-financial legal references for real-estate dossiers."""
 
 import sqlalchemy as sa
+
 from alembic import op
 
 revision = "b93e5f7a0c42"

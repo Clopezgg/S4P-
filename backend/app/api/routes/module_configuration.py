@@ -4,13 +4,17 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+
 from app.api.deps import get_db
 from app.api.deps_correlation import get_correlation_id
 from app.models.module_configuration import ModuleConfiguration
-from app.schemas.module_configuration import ModuleConfigurationResponse, ModuleConfigurationUpdate
+from app.schemas.module_configuration import (
+    ModuleConfigurationResponse,
+    ModuleConfigurationUpdate,
+)
 from app.services import audit_service
-from app.services.root_security_service import assert_root_authorized
 from app.services.permission_service import assert_company_access, require_permission
+from app.services.root_security_service import assert_root_authorized
 
 router = APIRouter(prefix="/system/modules", tags=["system"])
 _KEY = re.compile(r"^[a-z][a-z0-9-]{1,63}$")

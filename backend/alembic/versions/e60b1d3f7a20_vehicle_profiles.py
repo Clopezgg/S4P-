@@ -1,5 +1,6 @@
 """Add vehicle dossiers linked to equipment maintenance."""
 import sqlalchemy as sa
+
 from alembic import op
 
 revision = "e60b1d3f7a20"

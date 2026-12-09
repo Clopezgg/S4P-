@@ -1,5 +1,6 @@
 """Create private real estate dossiers."""
 import sqlalchemy as sa
+
 from alembic import op
 
 revision = "d91f4a6b2e10"

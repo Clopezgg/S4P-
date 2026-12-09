@@ -54,3 +54,40 @@ def test_root_owner_pin_requires_exactly_six_digits(client):
         json={"currentPassword": BOOTSTRAP_ADMIN_PASSWORD, "pin": "12345A"},
     )
     assert response.status_code == 422
+
+
+def test_root_owner_totp_is_encrypted_required_and_replay_protected(client, db_session, monkeypatch):
+    from app.models.user import User
+    from app.security import totp
+
+    login_admin(client)
+    configured = client.put(
+        "/api/root-owner/pin",
+        json={"currentPassword": BOOTSTRAP_ADMIN_PASSWORD, "pin": "123456"},
+    )
+    assert configured.status_code == 200
+    begin = client.post(
+        "/api/root-owner/mfa/begin", json={"currentPassword": BOOTSTRAP_ADMIN_PASSWORD}
+    )
+    assert begin.status_code == 200, begin.text
+    secret = begin.json()["secret"]
+    assert begin.json()["provisioningUri"].startswith("otpauth://totp/")
+    user = db_session.query(User).filter_by(email="admin@nexora.group").one()
+    assert user.root_totp_secret_encrypted and secret not in user.root_totp_secret_encrypted
+
+    monkeypatch.setattr(totp.time, "time", lambda: 1_800_000_000)
+    code = totp.code_for(secret, 1_800_000_000 // 30)
+    confirmed = client.post("/api/root-owner/mfa/confirm", json={"code": code})
+    assert confirmed.status_code == 200, confirmed.text
+    assert confirmed.json()["mfaConfigured"] is True
+    assert client.post("/api/root-owner/revoke").status_code == 200
+    assert client.post("/api/root-owner/authorize", json={"pin": "123456"}).status_code == 401
+    # The enrollment code cannot be replayed for authorization.
+    replay = client.post("/api/root-owner/authorize", json={"pin": "123456", "totpCode": code})
+    assert replay.status_code == 401
+    monkeypatch.setattr(totp.time, "time", lambda: 1_800_000_030)
+    next_code = totp.code_for(secret, 1_800_000_030 // 30)
+    authorized = client.post(
+        "/api/root-owner/authorize", json={"pin": "123456", "totpCode": next_code}
+    )
+    assert authorized.status_code == 200, authorized.text
