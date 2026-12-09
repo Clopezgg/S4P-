@@ -10,6 +10,7 @@ import { useActiveCompany } from '../../hooks/useActiveCompany'
 import { resolveHomeConfig } from './roleHomes'
 import { MiTrabajoHoy } from './MiTrabajoHoy'
 import { HomeForecastCard } from './HomeForecastCard'
+import { RemittanceOverviewCard } from '../treasury/RemittanceOverviewCard'
 import { HomeBankAccountsCard } from './HomeBankAccountsCard'
 import { ExecutiveModuleDirectory } from './ExecutiveModuleDirectory'
 import { HomeCashDestinations } from './HomeCashDestinations'
@@ -119,6 +120,7 @@ export function HomePage() {
             <HomePersonalTasks key={activeCompanyId} companyId={activeCompanyId} />
               </div>
               <aside className="nx-signature-home-inspector" aria-label="Posición financiera y proyección">
+                <RemittanceOverviewCard companyId={activeCompanyId} />
                 <HomeBankAccountsCard companyId={activeCompanyId} />
                 <HomeForecastCard companyId={activeCompanyId} />
               </aside>
