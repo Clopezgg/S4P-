@@ -181,7 +181,13 @@ def list_remittances(
         .limit(limit)
         .all()
     )
-    return [RemittanceResponse.model_validate(row, from_attributes=True) for row in rows]
+    statuses = dict(db.execute(select(AccountingDocument.id, AccountingDocument.status).where(
+        AccountingDocument.company_id == company_id,
+        AccountingDocument.id.in_([row.accounting_document_id for row in rows]),
+    )).all())
+    return [RemittanceResponse.model_validate(row, from_attributes=True).model_copy(
+        update={"accounting_status": statuses.get(row.accounting_document_id)}
+    ) for row in rows]
 
 
 @router.post("/remittances", response_model=RemittanceResponse, status_code=201)
@@ -244,7 +250,9 @@ def create_remittance(
             },
             correlation_id=correlation_id,
         )
-        response = RemittanceResponse.model_validate(remittance, from_attributes=True)
+        response = RemittanceResponse.model_validate(remittance, from_attributes=True).model_copy(
+            update={"accounting_status": "POSTED"}
+        )
         if outcome is not None:
             idempotency_service.complete(
                 db,
