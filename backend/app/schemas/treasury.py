@@ -60,8 +60,15 @@ class RemittanceEditRequest(CamelModel):
     reason: str = Field(min_length=5, max_length=500)
 
 
+class RemittanceConfirmRequest(CamelModel):
+    collection_date: date
+    collection_reference: str = Field(min_length=5, max_length=255)
+    confirmed: Literal[True]
+
+
 class RemittanceResponse(CamelModel):
     accounting_status: str | None = None
+    accounting_effective_date: date | None = None
     notes: str | None = None
     attributed_project_id: uuid.UUID | None = None
     id: uuid.UUID
