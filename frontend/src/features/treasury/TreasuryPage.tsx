@@ -37,6 +37,7 @@ import { useAuth } from '../auth/auth-context'
 import { useActiveCompany } from '../../hooks/useActiveCompany'
 import { businessTodayIso } from '../../utils/businessDate'
 import { CompanyBootstrapForm } from '../settings/CompanyBootstrapForm'
+import { RemittanceOverviewCard } from './RemittanceOverviewCard'
 import './TreasuryPage.css'
 
 type ModalKind = 'account' | 'remittance' | 'expense' | 'transfer' | null
@@ -323,6 +324,7 @@ export function TreasuryPage() {
 
       {historicalAccounts.length > 0 ? <Card title="Cuentas históricas — solo consulta"><p className="nx-field__hint">Sus saldos permanecen en el libro mayor; no son seleccionables para nuevas operaciones.</p><Table columns={columns} rows={historicalAccounts} getRowKey={row => row.id} /></Card> : null}
       {editingRemittance && editingRemittance.companyId === activeCompanyId ? <EditRemittanceModal key={editingRemittance.id} row={editingRemittance} accounts={treasuryAccounts} onClose={() => setEditingRemittance(null)} /> : null}
+      {activeCompanyId ? <RemittanceOverviewCard companyId={activeCompanyId} showReceipts /> : null}
       <Card title="Remesas">
         {remittancesQuery.isLoading ? (
           <LoadingState label="Cargando remesas…" />
