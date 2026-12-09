@@ -1,6 +1,7 @@
 """Persist private notification consent and reminder preferences."""
 
 import sqlalchemy as sa
+
 from alembic import op
 
 revision = "e26f9b0d3a75"

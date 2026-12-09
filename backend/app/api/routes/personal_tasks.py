@@ -15,8 +15,8 @@ from app.core.business_time import business_today
 from app.models.personal_task import PersonalTask
 from app.models.project import Project
 from app.models.real_estate import RealEstateProperty
-from app.models.vehicle import VehicleProfile
 from app.models.supplier import Supplier
+from app.models.vehicle import VehicleProfile
 from app.schemas.base import CamelModel
 from app.security.obligation_access import private_user
 from app.services.permission_service import assert_company_access

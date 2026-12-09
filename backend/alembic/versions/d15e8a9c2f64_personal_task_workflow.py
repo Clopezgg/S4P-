@@ -1,6 +1,7 @@
 """Complete private task editing, notes, categories and recurrence."""
 
 import sqlalchemy as sa
+
 from alembic import op
 
 revision = "d15e8a9c2f64"
