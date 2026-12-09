@@ -42,6 +42,17 @@ import './TreasuryPage.css'
 type ModalKind = 'account' | 'remittance' | 'expense' | 'transfer' | null
 const REMITTANCE_PAGE_SIZE = 25
 
+function operationalAccounts(accounts: TreasuryAccount[]) {
+  return accounts.filter(account => account.status === 'ACTIVE').sort((a, b) => {
+    const rank = (name: string) => name === 'Cuenta Debbie R' ? 0 : name === 'Banco Atlántida' ? 1 : name === 'Banco Ficohsa' ? 2 : 3
+    return rank(a.name) - rank(b.name) || a.name.localeCompare(b.name, 'es')
+  })
+}
+function accountLabel(account: TreasuryAccount) {
+  return ['Cuenta Debbie R', 'Banco Atlántida', 'Banco Ficohsa'].includes(account.name)
+    ? account.name : `${account.name} — ${account.currencyCode}`
+}
+
 export function ProjectTreasuryEntry({ project, kind, onClose }: {
   project?: Project; kind: 'expense' | 'remittance'; onClose: () => void
 }) {
@@ -55,11 +66,12 @@ export function ProjectTreasuryEntry({ project, kind, onClose }: {
   if (accounts.isLoading || treasury.isLoading) return <Modal open title="Preparando registro" onClose={onClose}><LoadingState label="Cargando cuentas…" /></Modal>
   if (accounts.isError || treasury.isError) return <Modal open title="No se pudieron cargar las cuentas" onClose={onClose}><ErrorState description="Revisa tu acceso a las cuentas de Tesorería y al catálogo contable." onRetry={() => { accounts.refetch(); treasury.refetch() }} /></Modal>
   const glAccounts = accounts.data ?? []
-  const compatibleAccounts = (treasury.data ?? []).filter(account => account.currencyCode === (project?.currencyCode || activeCompany?.functionalCurrencyCode))
+  const activeAccounts = operationalAccounts(treasury.data ?? [])
+  const compatibleAccounts = activeAccounts.filter(account => account.currencyCode === (project?.currencyCode || activeCompany?.functionalCurrencyCode))
   return kind === 'expense' ? <GeneralExpenseModal companyId={activeCompanyId!} initialProject={project} directDestination
-    treasuryAccounts={treasury.data ?? []} expenseAccounts={glAccounts.filter(a => a.isPostable && a.accountType === 'EXPENSE')} onClose={onClose} /> :
+    treasuryAccounts={activeAccounts} expenseAccounts={glAccounts.filter(a => a.isPostable && a.accountType === 'EXPENSE')} onClose={onClose} /> :
     <RemittanceModal companyId={activeCompanyId!} initialProject={project} functionalCurrencyCode={activeCompany?.functionalCurrencyCode ?? ''}
-      treasuryAccounts={project ? compatibleAccounts : (treasury.data ?? [])} counterAccounts={glAccounts.filter(a => a.isPostable && ['EQUITY', 'LIABILITY', 'REVENUE'].includes(a.accountType))} onClose={onClose} />
+      treasuryAccounts={project ? compatibleAccounts : activeAccounts} counterAccounts={glAccounts.filter(a => a.isPostable && ['EQUITY', 'LIABILITY', 'REVENUE'].includes(a.accountType))} onClose={onClose} />
 }
 const CREATE_TREASURY_ACCOUNT_ROLES = new Set(['Administrator', 'Finance Manager'])
 const TREASURY_KIND_LABELS: Record<TreasuryAccount['kind'], string> = {
@@ -84,6 +96,7 @@ export function TreasuryPage() {
   const { user } = useAuth()
   const [openModal, setOpenModal] = useState<ModalKind>(null)
   const [remittanceOffset, setRemittanceOffset] = useState(0)
+  const [editingRemittance, setEditingRemittance] = useState<Remittance | null>(null)
   const [inspectAccountId, setInspectAccountId] = useState<string | null>(null)
 
   const { companies, activeCompany, activeCompanyId, setActiveCompanyId, isLoading: companiesLoading, isError: companiesError, refetch: refetchCompanies } = useActiveCompany()
@@ -138,10 +151,12 @@ export function TreasuryPage() {
   }
 
   const glAccounts = accountsQuery.data ?? []
-  const treasuryAccounts = treasuryAccountsQuery.data ?? []
-  const inspectedAccount = treasuryAccounts.find(row => row.id === inspectAccountId && row.companyId === activeCompanyId)
+  const allTreasuryAccounts = treasuryAccountsQuery.data ?? []
+  const treasuryAccounts = operationalAccounts(allTreasuryAccounts)
+  const historicalAccounts = allTreasuryAccounts.filter(account => account.status !== 'ACTIVE')
+  const inspectedAccount = allTreasuryAccounts.find(row => row.id === inspectAccountId && row.companyId === activeCompanyId)
   const remittances = remittancesQuery.data ?? []
-  const assignedGlAccountIds = new Set(treasuryAccounts.map((account) => account.glAccountId))
+  const assignedGlAccountIds = new Set(allTreasuryAccounts.map((account) => account.glAccountId))
   const availableTreasuryGlAccounts = glAccounts.filter(
     (account) =>
       account.isPostable &&
@@ -163,8 +178,9 @@ export function TreasuryPage() {
     },
   ]
 
-  const accountNameById = new Map(treasuryAccounts.map((account) => [account.id, account.name]))
+  const accountNameById = new Map(allTreasuryAccounts.map((account) => [account.id, account.name]))
   const remittanceColumns: TableColumn<Remittance>[] = [
+    { key: 'edit', header: 'Acciones', render: row => user?.permissions?.includes('treasury.remittance:create') && ['DRAFT', 'POSTED'].includes(row.accountingStatus ?? '') ? <Button variant="secondary" onClick={() => setEditingRemittance(row)}>Editar</Button> : '—' },
     { key: 'date', header: 'Fecha', render: (row) => row.remittanceDate },
     {
       key: 'document',
@@ -172,6 +188,7 @@ export function TreasuryPage() {
       render: (row) => row.reference ?? row.accountingDocumentId.slice(0, 8).toUpperCase(),
     },
     { key: 'sender', header: 'Remitente', render: (row) => row.sender },
+    { key: 'notes', header: 'Detalle del comprobante', render: (row) => row.notes ? <details><summary>Ver detalle</summary><p>{row.notes}</p></details> : '—' },
     {
       key: 'account',
       header: 'Cuenta',
@@ -180,7 +197,7 @@ export function TreasuryPage() {
     {
       key: 'amount',
       header: 'Importe',
-      render: (row) => formatMoney(row.originalAmount, row.currencyCode),
+      render: (row) => <span className={`nx-financial-amount nx-financial-amount--${row.accountingStatus === 'POSTED' ? 'income' : 'pending'}`}>{formatMoney(row.originalAmount, row.currencyCode)}</span>,
     },
     {
       key: 'method',
@@ -190,11 +207,14 @@ export function TreasuryPage() {
     {
       key: 'status',
       header: 'Estado',
-      render: () => <Badge tone="success">Contabilizada</Badge>,
+      render: (row) => row.accountingStatus === 'POSTED' ? <Badge tone="success">Contabilizada</Badge>
+        : row.accountingStatus === 'DRAFT' ? <Badge tone="warning">Pendiente de conciliación</Badge>
+        : row.accountingStatus === 'REVERSED' ? <Badge tone="neutral">Revertida</Badge>
+        : <Badge tone="neutral">Sin estado verificado</Badge>,
     },
   ]
 
-  const balancesByCurrency = treasuryAccounts.reduce<Map<string, number>>((totals, account) => {
+  const balancesByCurrency = allTreasuryAccounts.reduce<Map<string, number>>((totals, account) => {
     totals.set(account.currencyCode, (totals.get(account.currencyCode) ?? 0) + account.balance)
     return totals
   }, new Map())
@@ -219,6 +239,7 @@ export function TreasuryPage() {
           onChange={(event) => {
             setActiveCompanyId(event.target.value)
             setRemittanceOffset(0)
+            setEditingRemittance(null)
           }}
         >
           {companies.map((company) => (
@@ -231,7 +252,7 @@ export function TreasuryPage() {
 
       <div className="nx-treasury__grid">
         <StatCard label={`Saldo total ${functionalCurrency}`} value={formatMoney(functionalBalance, functionalCurrency)} />
-        <StatCard label="Cuentas de tesorería" value={treasuryAccounts.length} />
+        <StatCard label="Cuentas operativas" value={treasuryAccounts.length} />
         {secondaryBalances.map(([currency, balance]) => (
           <StatCard key={currency} label={`Saldo ${currency}`} value={formatMoney(balance, currency)} />
         ))}
@@ -300,6 +321,8 @@ export function TreasuryPage() {
       </Card>
       </SignatureRecordWorkspace>
 
+      {historicalAccounts.length > 0 ? <Card title="Cuentas históricas — solo consulta"><p className="nx-field__hint">Sus saldos permanecen en el libro mayor; no son seleccionables para nuevas operaciones.</p><Table columns={columns} rows={historicalAccounts} getRowKey={row => row.id} /></Card> : null}
+      {editingRemittance && editingRemittance.companyId === activeCompanyId ? <EditRemittanceModal key={editingRemittance.id} row={editingRemittance} accounts={treasuryAccounts} onClose={() => setEditingRemittance(null)} /> : null}
       <Card title="Remesas">
         {remittancesQuery.isLoading ? (
           <LoadingState label="Cargando remesas…" />
@@ -577,6 +600,55 @@ function TreasuryAccountModal({
   )
 }
 
+function EditRemittanceModal({ row, accounts, onClose }: { row: Remittance; accounts: TreasuryAccount[]; onClose: () => void }) {
+  const queryClient = useQueryClient()
+  const draft = row.accountingStatus === 'DRAFT'
+  const [sender, setSender] = useState(row.sender)
+  const [provider, setProvider] = useState(row.provider ?? '')
+  const [channel, setChannel] = useState(row.channel ?? '')
+  const [reference, setReference] = useState(row.reference ?? '')
+  const [notes, setNotes] = useState(row.notes ?? '')
+  const [reason, setReason] = useState('')
+  const [amount, setAmount] = useState<number | null>(row.originalAmount)
+  const [date, setDate] = useState(row.remittanceDate)
+  const [accountId, setAccountId] = useState(row.treasuryAccountId)
+  const eligible = accounts.filter(account => account.currencyCode === row.currencyCode)
+  const mutation = useMutation({
+    mutationFn: () => treasuryService.editRemittance(row.id, {
+      sender, provider: provider || null, channel: channel || null, reference: reference || null, notes: notes || null, reason,
+      ...(draft ? { originalAmount: String(amount ?? 0), remittanceDate: date, treasuryAccountId: accountId } : {}),
+    }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['treasury', 'remittances'] })
+      queryClient.invalidateQueries({ queryKey: ['treasury', 'accounts'] })
+      queryClient.invalidateQueries({ queryKey: ['dashboard', 'summary'] })
+      queryClient.invalidateQueries({ queryKey: ['project'] })
+      onClose()
+    },
+  })
+  return <Modal open title="Editar remesa" onClose={onClose}>
+    <form className="nx-treasury__form" onSubmit={event => { event.preventDefault(); mutation.mutate() }}>
+      <p className="nx-field__hint">{draft ? 'La remesa permanece pendiente de conciliación; editarla no acredita dinero.' : 'El asiento contabilizado permanece intacto. Para corregir importe, fecha o cuenta, se requiere un reverso y nuevo registro.'}</p>
+      <Input name="sender" label="Remitente" value={sender} disabled={!draft} onChange={event => setSender(event.target.value)} required />
+      <Input name="provider" label="Proveedor" value={provider} onChange={event => setProvider(event.target.value)} />
+      <Input name="channel" label="Canal / banco pagador" value={channel} onChange={event => setChannel(event.target.value)} />
+      <Input name="reference" label="Referencia" value={reference} onChange={event => setReference(event.target.value)} />
+      {draft ? <>
+        <Select name="accountId" label="Cuenta receptora" value={accountId} onChange={event => setAccountId(event.target.value)} required>
+          {!eligible.some(account => account.id === accountId) ? <option value={accountId}>Cuenta histórica — seleccionar cuenta activa</option> : null}
+          {eligible.map(account => <option key={account.id} value={account.id}>{accountLabel(account)}</option>)}
+        </Select>
+        <Input name="date" label="Fecha" type="date" value={date} onChange={event => setDate(event.target.value)} required />
+        <MoneyInput label={`Monto (${row.currencyCode})`} value={amount} onChange={setAmount} />
+      </> : null}
+      <label className="nx-field"><span className="nx-field__label">Notas</span><textarea className="nx-input" value={notes} maxLength={1000} onChange={event => setNotes(event.target.value)} /></label>
+      <Input name="reason" label="Motivo de la corrección" value={reason} onChange={event => setReason(event.target.value)} required />
+      {mutation.isError ? <p className="nx-field__error">{(mutation.error as Error).message}</p> : null}
+      <Button type="submit" loading={mutation.isPending} disabled={reason.trim().length < 5 || !sender.trim() || (draft && (!amount || !date || !eligible.some(account => account.id === accountId)))}>Guardar cambios</Button>
+    </form>
+  </Modal>
+}
+
 function RemittanceModal({
   initialProject,
   companyId,
@@ -700,7 +772,7 @@ function RemittanceModal({
         >
           {treasuryAccounts.map((account) => (
             <option key={account.id} value={account.id}>
-              {account.name} — {account.currencyCode}
+              {accountLabel(account)}
             </option>
           ))}
         </Select>
@@ -1057,7 +1129,7 @@ function GeneralExpenseModal({
         >
           {treasuryAccounts.map((account) => (
             <option key={account.id} value={account.id}>
-              {account.name} — {account.currencyCode}
+              {accountLabel(account)}
             </option>
           ))}
         </Select>

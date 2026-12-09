@@ -7,9 +7,10 @@ interface StatCardProps {
   value: ReactNode
   delta?: { value: string; tone: 'positive' | 'negative' | 'neutral' }
   icon?: ReactNode
+  valueTone?: 'income' | 'expense' | 'transfer' | 'pending'
 }
 
-export function StatCard({ label, value, delta, icon }: StatCardProps) {
+export function StatCard({ label, value, delta, icon, valueTone }: StatCardProps) {
   return (
     <div className="nx-stat-card">
       <div className="nx-stat-card__head">
@@ -20,7 +21,7 @@ export function StatCard({ label, value, delta, icon }: StatCardProps) {
           </span>
         ) : null}
       </div>
-      <p className="nx-stat-card__value">{value}</p>
+      <p className="nx-stat-card__value">{valueTone ? <span className={`nx-financial-amount nx-financial-amount--${valueTone}`}>{value}</span> : value}</p>
       {delta ? (
         <span className={`nx-stat-card__delta nx-stat-card__delta--${delta.tone}`}>
           {delta.value}

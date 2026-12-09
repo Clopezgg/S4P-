@@ -360,6 +360,17 @@ class ProjectWorkSummary(CamelModel):
     name: str
     parent_project_id: uuid.UUID | None
     total_expenses: Decimal
+    total_paid: Decimal | None = None
+
+
+class ProjectPaymentRow(CamelModel):
+    id: uuid.UUID
+    project_id: uuid.UUID
+    document_number: str
+    document_type_code: str
+    effective_date: date
+    description: str | None
+    amount: Decimal
 
 
 class ProjectExpenseRow(CamelModel):
@@ -399,6 +410,8 @@ class ProjectSpendingResponse(CamelModel):
     currency_code: str
     total_expenses: Decimal
     total_paid: Decimal | None = None
+    payment_count: int = 0
+    payments: list[ProjectPaymentRow] = Field(default_factory=list)
     settlement: WorkSettlementSummary | None = None
     total_remittances: Decimal | None
     scope_limited: bool

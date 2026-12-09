@@ -390,7 +390,11 @@ def get_spending(db: Session, *, project_id: uuid.UUID,
     )
     cash_net = func.sum(JournalLine.credit_amount - JournalLine.debit_amount)
     paid_docs = (
-        select(AccountingDocument.id, cash_net.label("paid"))
+        select(AccountingDocument.id.label("id"), AccountingDocument.project_id.label("project_id"),
+               AccountingDocument.document_number.label("document_number"),
+               AccountingDocument.document_type_code.label("document_type_code"),
+               AccountingDocument.effective_date.label("effective_date"),
+               AccountingDocument.description.label("description"), cash_net.label("amount"))
         .join(JournalLine, JournalLine.accounting_document_id == AccountingDocument.id)
         .where(AccountingDocument.company_id == project.company_id,
                AccountingDocument.project_id.in_(ids),
@@ -400,7 +404,15 @@ def get_spending(db: Session, *, project_id: uuid.UUID,
                JournalLine.account_id.in_(cash_gl))
         .group_by(AccountingDocument.id).having(cash_net > 0).subquery()
     )
-    total_paid = db.scalar(select(func.coalesce(func.sum(paid_docs.c.paid), 0)))
+    total_paid, payment_count = db.execute(select(
+        func.coalesce(func.sum(paid_docs.c.amount), 0), func.count()
+    ).select_from(paid_docs)).one()
+    paid_by_project = dict(db.execute(select(
+        paid_docs.c.project_id, func.sum(paid_docs.c.amount)
+    ).group_by(paid_docs.c.project_id)).all())
+    payments = list(db.execute(select(paid_docs).order_by(
+        paid_docs.c.effective_date.desc(), paid_docs.c.id
+    ).limit(100)).mappings())
     remittances = None
     if include_remittances:
         remittances = db.scalar(select(func.coalesce(func.sum(Remittance.original_amount), 0))
@@ -411,9 +423,11 @@ def get_spending(db: Session, *, project_id: uuid.UUID,
                                       AccountingDocument.status == "POSTED"))
     return {"project_id": project_id, "currency_code": currency,
             "total_expenses": total, "total_paid": total_paid, "total_remittances": remittances,
+            "payment_count": payment_count, "payments": payments,
             "settlement": work_settlement(db, project, currency, total_paid),
             "scope_limited": allowed_project_ids is not None,
             "expense_count": count, "filtered_expense_count": filtered_count,
             "filtered_total_expenses": filtered_total, "expenses": expenses,
             "projects": [{"id": p.id, "name": p.name, "parent_project_id": p.parent_project_id,
-                          "total_expenses": per_project.get(p.id, Decimal("0"))} for p in projects]}
+                          "total_expenses": per_project.get(p.id, Decimal("0")),
+                          "total_paid": paid_by_project.get(p.id, Decimal("0"))} for p in projects]}

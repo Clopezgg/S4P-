@@ -69,13 +69,15 @@ export interface ProjectSpending {
   currencyCode: string
   totalExpenses: string
   totalPaid?: string | null
+  paymentCount?: number
+  payments?: { id: string; projectId: string; documentNumber: string; documentTypeCode: string; effectiveDate: string; description: string | null; amount: string }[]
   settlement?: {agreedAmount: string | null; paidAmount: string; balance: string | null; basis: string; state: string; operationalStatus: string} | null
   totalRemittances: string | null
   scopeLimited: boolean
   expenseCount: number
   filteredExpenseCount: number
   filteredTotalExpenses: string
-  projects: { id: string; name: string; parentProjectId: string | null; totalExpenses: string }[]
+  projects: { id: string; name: string; parentProjectId: string | null; totalExpenses: string; totalPaid?: string | null }[]
   expenses: { id: string; projectId: string; documentNumber: string; documentTypeCode: string; effectiveDate: string; description: string | null; amount: string; status: string; beneficiaryName?: string | null; paymentMethod?: string | null; paymentReference?: string | null; operationType?: string | null; supportType?: string | null; supportNumber?: string | null; beneficiaryActivity?: string | null }[]
 }
 
